@@ -120,11 +120,11 @@ The tables below give one line for each command. The linked section has the deta
 
 | Command | What it does |
 |---|---|
-| `scripts/setup.sh` or `scripts/setup.sh start` | Builds `bunsind`, creates the profile and an access token, and starts `bunsind serve --allow-stdio-connectors` in the background. |
+| `scripts/setup.sh` or `scripts/setup.sh start` | Builds `bunsind`, creates the profile and an access token, and starts `bunsind serve --allow-stdio-connectors` in the background. It ends with the address, the token and the address of the A2A Agent Card, or why there is none. |
 | `scripts/setup.sh app` | Opens the desktop window with the saved address and token (macOS). |
 | `scripts/setup.sh token` | Prints only the access token. |
 | `scripts/setup.sh env` | Prints the `export` lines of `BUNSIN_SERVER`, `BUNSIN_TOKEN` and `BUNSIN_PROFILE`. |
-| `scripts/setup.sh status` | Shows whether the server runs, the status of the profile, the address and the token. |
+| `scripts/setup.sh status` | Shows whether the server runs, the status of the profile, the address, the token and the address of the A2A Agent Card. |
 | `scripts/setup.sh logs` | Follows the server log. |
 | `scripts/setup.sh stop` | Stops the server. It waits for running requests. |
 
@@ -353,7 +353,7 @@ scripts/setup.sh -- --allow-upstream-host api.example.com  # options after -- go
 scripts/setup.sh app             # open the desktop window with the saved address and token (macOS)
 scripts/setup.sh token           # print only the access token
 eval "$(scripts/setup.sh env)"   # BUNSIN_SERVER and BUNSIN_TOKEN for the command line
-scripts/setup.sh status          # whether the server runs, the profile's status, the address and the token
+scripts/setup.sh status          # whether the server runs, the profile's status, the address, the token, the Agent Card
 scripts/setup.sh logs            # follow the server log
 scripts/setup.sh stop
 ```

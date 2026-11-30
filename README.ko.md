@@ -110,11 +110,11 @@ Bunsin의 명령은 세 종류입니다.
 
 | 명령 | 하는 일 |
 |---|---|
-| `scripts/setup.sh` 또는 `scripts/setup.sh start` | `bunsind`를 빌드하고, 프로필과 접속 token을 만들고, `bunsind serve --allow-stdio-connectors`를 백그라운드로 띄웁니다. |
+| `scripts/setup.sh` 또는 `scripts/setup.sh start` | `bunsind`를 빌드하고, 프로필과 접속 token을 만들고, `bunsind serve --allow-stdio-connectors`를 백그라운드로 띄웁니다. 끝에 주소, token, A2A Agent Card 주소를 출력합니다. card가 없으면 그 이유를 출력합니다. |
 | `scripts/setup.sh app` | 저장된 주소와 token으로 데스크톱 창을 엽니다(macOS). |
 | `scripts/setup.sh token` | 접속 token만 출력합니다. |
 | `scripts/setup.sh env` | `BUNSIN_SERVER`, `BUNSIN_TOKEN`, `BUNSIN_PROFILE`의 `export` 줄을 출력합니다. |
-| `scripts/setup.sh status` | 서버가 떠 있는지, 프로필의 상태, 주소와 token을 보여 줍니다. |
+| `scripts/setup.sh status` | 서버가 떠 있는지, 프로필의 상태, 주소, token, A2A Agent Card 주소를 보여 줍니다. |
 | `scripts/setup.sh logs` | 서버 로그를 따라 읽습니다. |
 | `scripts/setup.sh stop` | 서버를 멈춥니다. 실행 중인 요청을 기다립니다. |
 
@@ -341,7 +341,7 @@ scripts/setup.sh -- --allow-upstream-host api.example.com  # -- 뒤의 옵션은
 scripts/setup.sh app             # 저장된 주소와 토큰으로 데스크톱 창 열기 (macOS)
 scripts/setup.sh token           # access token만 출력
 eval "$(scripts/setup.sh env)"   # 명령줄 도구용 BUNSIN_SERVER, BUNSIN_TOKEN
-scripts/setup.sh status          # 서버가 떠 있는지, 프로필 상태, 주소와 토큰
+scripts/setup.sh status          # 서버가 떠 있는지, 프로필 상태, 주소와 토큰, Agent Card 주소
 scripts/setup.sh logs            # 서버 로그 보기
 scripts/setup.sh stop
 ```

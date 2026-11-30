@@ -49,7 +49,8 @@
 #            for them (macOS). It builds the window on first use.
 #   token    Prints only the access token, for example: scripts/setup.sh token | pbcopy
 #   stop     Stops the server (SIGTERM; it waits for running requests).
-#   status   Shows whether the server runs, the status of the profile, the address and the token.
+#   status   Shows whether the server runs, the status of the profile, the address and the token,
+#            and the address of the A2A Agent Card (start prints it too).
 #   env      Prints the export lines for the command line: eval "$(scripts/setup.sh env)"
 #   logs     Follows the server log.
 #
@@ -189,6 +190,49 @@ The token gives full access to the profile $BUNSIN_PROFILE: keep it to yourself.
 EOF
 }
 
+# The address of the profile's A2A Agent Card, or why it has none. Needs load_env first.
+# A card needs a listener for callers (`-- --internal-listen ... --internal-url ...`), and the
+# inbound endpoint and A2A turned on in the profile's settings.
+show_card() {
+    local pid args lines root base
+    pid=$(running_pid) || return 0
+    args=$(ps -ww -o args= -p "$pid" 2>/dev/null || true)
+    printf '\nThe A2A Agent Card that other agents read:\n\n'
+    if ! lines=$("$bin" inbound "$BUNSIN_PROFILE" 2>&1); then
+        echo "  unknown: bunsind inbound failed: $lines"
+        return 0
+    fi
+    if printf '%s\n' "$lines" | grep -q '^a2a'; then
+        printf '%s\n' "$lines" | awk -F'\t' '$1 == "a2a" { printf "  %-19s%s\n", $2 " listener", $4 }'
+        # The well-known address holds the card only for the profile of --a2a-root-profile.
+        root=$(printf '%s\n' "$args" | sed -n 's/.*--a2a-root-profile[ =]\([^ ]*\).*/\1/p')
+        if [ "$root" = "$BUNSIN_PROFILE" ]; then
+            printf '%s\n' "$lines" | awk -F'\t' '$1 == "a2a" { print $4 }' |
+                while read -r card; do
+                    base=${card%/agents/*}
+                    printf '  %-19s%s\n' "well-known" "$base/.well-known/agent-card.json"
+                done
+        fi
+        return 0
+    fi
+    case "$args" in
+        *--internal-listen* | *--public-listen*)
+            if printf '%s\n' "$lines" | grep -q "^endpoint$(printf '\t')off"; then
+                echo "  none: the inbound endpoint of $BUNSIN_PROFILE is off."
+            else
+                echo "  none: A2A is off for $BUNSIN_PROFILE."
+            fi
+            echo "  Turn on the endpoint and A2A in the window (Agent view, Inbound endpoint card),"
+            echo "  then run $(me status) to see the address."
+            ;;
+        *)
+            echo "  none: the server has no listener for callers. Start it with one:"
+            echo "    $(me stop)"
+            echo "    $(me start) -- --internal-listen 127.0.0.1:9001 --internal-url http://127.0.0.1:9001"
+            ;;
+    esac
+}
+
 new_token() {
     say "create an access token for $profile"
     local token
@@ -240,6 +284,7 @@ case "$command" in
             "$bin" status "$BUNSIN_PROFILE" || true
             "$bin" connections "$BUNSIN_PROFILE" || true
             show_connection
+            show_card
         else
             echo "server: not running"
         fi
@@ -378,6 +423,7 @@ say "done"
 "$bin" status "$profile" || true
 "$bin" connections "$profile" || true
 show_connection
+show_card
 printf '\nNext:\n'
 printf '  %-26s %s\n' \
     "$(me app)" "open the desktop window, already signed in (macOS)" \
