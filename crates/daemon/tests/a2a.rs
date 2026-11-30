@@ -351,9 +351,12 @@ impl A2a {
     async fn post(&self, version: Option<&str>, body: String) -> reqwest::Response {
         let mut request = reqwest::Client::new()
             .post(&self.url)
-            .bearer_auth(&self.token)
             .header("content-type", "application/json")
             .body(body);
+        // An empty token sends no `Authorization` header at all.
+        if !self.token.is_empty() {
+            request = request.bearer_auth(&self.token);
+        }
         if let Some(version) = version {
             request = request.header("A2A-Version", version);
         }
@@ -1349,4 +1352,107 @@ fn the_start_says_where_the_root_card_is_served() {
     let line = line.expect("a line about the root card");
     assert!(line.contains("http://127.0.0.1/.well-known/agent-card.json"), "{line}");
     assert!(line.contains("does not serve it now"), "{line}");
+}
+
+#[tokio::test]
+async fn without_the_token_check_anyone_asks_and_no_client_sees_another_clients_task() {
+    let rig = rig().await;
+    rig.change("kim", |config| config.inbound.anonymous = true).await;
+    // One client sends no header, the other a token that does not exist: neither is read.
+    let first = A2a::new(&rig.internal, "kim", "");
+    let second = A2a::new(&rig.internal, "kim", "bsc_not-a-token");
+    let mine = first.ask("When do we deploy?", "msg-1").await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // The same message ID from another client is a new request, not the first client's task.
+    let theirs = second.ask("Who reviews?", "msg-1").await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(mine, theirs);
+    // Nobody lists the requests; each client reads its own by the request ID.
+    assert_eq!(first.result("ListTasks", json!({})).await["tasks"], json!([]));
+    assert_eq!(first.task(&mine).await["status"]["state"], "TASK_STATE_WORKING");
+    // The owner sees that nobody checked who asked.
+    rig.llm.reply(&answer("Friday."), 10);
+    assert!(rig.engine.drain_intake().await.is_empty());
+    let request = rig.engine.snapshot("kim").await.unwrap();
+    assert!(
+        request
+            .audit
+            .iter()
+            .any(|entry| entry.detail.to_string().contains("\"caller\":0"))
+    );
+    // The drain takes the oldest request first, so the first client's request gets the answer.
+    let reply = rig.engine.snapshot("kim").await.unwrap().inbox;
+    let reply = reply
+        .iter()
+        .find(|item| matches!(&item.body, bunsin_core::records::InboxBody::ToolCall { .. }))
+        .expect("the answer waits")
+        .id;
+    rig.engine.approve("kim", reply, None).await.unwrap();
+    let answered = first.task(&mine).await;
+    assert_eq!(answered["status"]["state"], "TASK_STATE_COMPLETED", "{answered}");
+    assert!(answered["artifacts"][0].to_string().contains("Friday."), "{answered}");
+    assert_eq!(second.task(&theirs).await["status"]["state"], "TASK_STATE_WORKING");
+
+    // MCP takes a request without a token too.
+    let mcp = McpConnector::connect(
+        "inbound",
+        McpConfig::Http {
+            url: format!("{}/agents/kim/mcp", rig.internal.url()),
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    let asked = mcp
+        .call_tool(
+            "ask",
+            json!({"question": "Is the deploy frozen?"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .await
+        .unwrap();
+    assert!(asked.to_string().contains("req_"), "{asked}");
+
+    // The cards name no token.
+    let card: Value = reqwest::get(format!("{}/agents/kim/a2a/agent-card.json", rig.internal.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(schema_errors("Agent Card", &card), Vec::<String>::new(), "{card}");
+    assert!(
+        card.get("securitySchemes").is_none() && card.get("securityRequirements").is_none(),
+        "{card}"
+    );
+    let server_card: Value = reqwest::get(format!("{}/agents/kim/mcp/server-card", rig.internal.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(server_card["remotes"][0].get("headers").is_none(), "{server_card}");
+
+    // With the check on again, a request without a valid token is refused, and the cards name it.
+    rig.change("kim", |config| config.inbound.anonymous = false).await;
+    for client in [&first, &second] {
+        let refused = client.post(Some("1.0"), send("Again?", "msg-2").to_string()).await;
+        assert_eq!(refused.status(), reqwest::StatusCode::UNAUTHORIZED);
+    }
+    let card: Value = reqwest::get(format!("{}/agents/kim/a2a/agent-card.json", rig.internal.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        card["securitySchemes"]["callerToken"]["httpAuthSecurityScheme"]["scheme"],
+        "Bearer"
+    );
 }

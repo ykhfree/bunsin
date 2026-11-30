@@ -983,6 +983,7 @@ async fn publishing_state(rig: &common::Rig) -> UiState {
             tags: vec!["releases".into()],
             examples: vec!["When does 2.4 ship?".into()],
         }],
+        anonymous: false,
     };
     let update = InboundUpdate {
         inbound,

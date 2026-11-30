@@ -4,7 +4,7 @@
 //! tool `bunsin.inbound/reply`. The owner approves every answer: the policy never runs it alone.
 
 use crate::approval::ApprovalState;
-use crate::records::{InboxBody, InboxItem};
+use crate::records::{Caller, InboxBody, InboxItem};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -27,6 +27,20 @@ pub const MAX_QUESTION_CHARS: usize = 4_000;
 pub const MAX_ASKS_PER_HOUR: u32 = 20;
 /// How many questions of one profile may wait for the agent at the same time.
 pub const MAX_OPEN_REQUESTS: u32 = 50;
+/// The caller of a request without a caller token, while the endpoint takes such requests. Token IDs start at 1.
+pub const ANONYMOUS_CALLER_ID: i64 = 0;
+/// Its name in the inbox and the audit log: nobody checked who asked.
+pub const ANONYMOUS_CALLER_LABEL: &str = "anyone (no token)";
+
+/// The one caller of every request without a caller token to `profile`.
+pub fn anonymous_caller(profile: &str) -> Caller {
+    Caller {
+        id: ANONYMOUS_CALLER_ID,
+        profile: profile.to_owned(),
+        label: ANONYMOUS_CALLER_LABEL.to_owned(),
+    }
+}
+
 /// The longest title and description, in characters. The server card allows no more.
 pub const MAX_CARD_TEXT_CHARS: usize = 100;
 
@@ -75,6 +89,10 @@ pub struct InboundConfig {
     /// They describe the endpoint only: every message takes the same path, whatever skill it names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<InboundSkill>,
+    /// True if the endpoint takes requests without a caller token: it does not check `Authorization`.
+    /// All such requests share one caller. False, the default, requires a caller token.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anonymous: bool,
 }
 
 /// One skill of the Agent Card (A2A §4.4.5, `AgentSkill`).
@@ -334,8 +352,8 @@ impl InboundConfig {
     }
 
     /// Refuses a title or a description that the server card cannot hold, an ARD listing of an
-    /// endpoint that is off, an ARD listing that `ArdListing::check` refuses, and skills that break
-    /// a limit or share an ID.
+    /// endpoint that is off, an ARD listing that `ArdListing::check` refuses, requests without a
+    /// token on the public listener, and skills that break a limit or share an ID.
     pub fn check(&self) -> Result<(), String> {
         if let Some(ard) = &self.ard {
             if !self.enabled {
@@ -353,6 +371,13 @@ impl InboundConfig {
             && !fits(title)
         {
             return Err(format!("`inbound.title` has 1 to {MAX_CARD_TEXT_CHARS} characters"));
+        }
+        // On the internet, an endpoint without a token would let anyone spend the owner's LLM calls.
+        if self.anonymous && self.scope == InboundScope::Public {
+            return Err(
+                "`inbound.anonymous` needs `inbound.scope` `internal`: the public listener requires a caller token"
+                    .into(),
+            );
         }
         if self.skills.len() > MAX_SKILLS {
             return Err(format!("`inbound.skills` has at most {MAX_SKILLS} skills"));
@@ -1002,6 +1027,31 @@ mod tests {
             serde_json::from_str(r#"{"id": "a", "name": "A", "description": "d", "tags": ["t"]}"#).unwrap();
         assert!(short.examples.is_empty());
         assert!(!serde_json::to_string(&short).unwrap().contains("examples"));
+    }
+
+    #[test]
+    fn requests_without_a_token_are_off_by_default_and_never_on_the_public_listener() {
+        // Settings from before this field require a token, and a token is required unless turned off.
+        let old: InboundConfig = serde_json::from_str(r#"{"enabled": true, "description": "x"}"#).unwrap();
+        assert!(!old.anonymous);
+        assert!(!InboundConfig::default().anonymous);
+        assert!(!serde_json::to_string(&old).unwrap().contains("anonymous"));
+        let open = InboundConfig {
+            enabled: true,
+            description: "Questions.".into(),
+            anonymous: true,
+            ..InboundConfig::default()
+        };
+        assert_eq!(open.check(), Ok(()));
+        assert!(serde_json::to_string(&open).unwrap().contains(r#""anonymous":true"#));
+        let public = InboundConfig {
+            scope: InboundScope::Public,
+            ..open
+        };
+        assert!(public.check().unwrap_err().contains("inbound.anonymous"));
+        // The anonymous caller cannot be a token: token IDs start at 1.
+        assert_eq!(anonymous_caller("kim").id, 0);
+        assert_eq!(anonymous_caller("kim").label, "anyone (no token)");
     }
 
     #[test]

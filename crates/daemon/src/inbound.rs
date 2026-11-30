@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use bunsin_api::http::{ARD_CATALOG, inbound_mcp_path};
 use bunsin_api::{ApiError, EngineApi, ProfileConfig};
-use bunsin_core::inbound::MAX_QUESTION_CHARS;
+use bunsin_core::inbound::{MAX_QUESTION_CHARS, anonymous_caller};
 use bunsin_core::records::Caller;
 use bunsin_engine::Engine;
 use rmcp::model::{
@@ -57,15 +57,16 @@ pub(crate) struct Inbound {
     running: Arc<Semaphore>,
     /// The times of each caller's reads in the last minute, by caller token ID: `get_request`
     /// and the A2A methods `GetTask`, `ListTasks` and `CancelTask`.
-    reads: Mutex<HashMap<i64, VecDeque<Instant>>>,
+    /// The reads of each caller, by profile and caller ID: every profile has its own anonymous caller.
+    reads: Mutex<HashMap<(String, i64), VecDeque<Instant>>>,
 }
 
 impl Inbound {
     /// True if the caller may read once more now. A true answer counts the read.
-    pub(crate) fn may_read(&self, caller: i64) -> bool {
+    pub(crate) fn may_read(&self, caller: &Caller) -> bool {
         let now = Instant::now();
         let mut reads = self.reads.lock().expect("inbound lock");
-        let times = reads.entry(caller).or_default();
+        let times = reads.entry((caller.profile.clone(), caller.id)).or_default();
         while times
             .front()
             .is_some_and(|at| now.duration_since(*at) >= Duration::from_secs(60))
@@ -132,20 +133,25 @@ pub(crate) async fn admit(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let token = request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .map(str::to_owned);
-    let caller = match token.map(|token| state.engine.app_store().caller(&token)) {
-        Some(Ok(Some(caller))) if caller.profile == profile => caller,
+    let config = match state.engine.profile_config(profile).await {
+        Ok(config) if served(&config, state.listener.reach) => config,
         _ => return refused(refusal()),
     };
-    match state.engine.profile_config(profile).await {
-        Ok(config) if served(&config, state.listener.reach) => {}
-        _ => return refused(refusal()),
-    }
+    // Without the token check, `Authorization` is not read at all, and every request has one caller.
+    let caller = if config.inbound.anonymous {
+        anonymous_caller(profile)
+    } else {
+        let token = request
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .map(str::to_owned);
+        match token.map(|token| state.engine.app_store().caller(&token)) {
+            Some(Ok(Some(caller))) if caller.profile == profile => caller,
+            _ => return refused(refusal()),
+        }
+    };
     let Ok(_permit) = state.running.clone().try_acquire_owned() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -219,14 +225,17 @@ async fn server_card(State(state): State<Arc<Inbound>>, Path(profile): Path<Stri
         "remotes": [{
             "type": "streamable-http",
             "url": state.listener.url_of(&inbound_mcp_path(&profile)),
-            "headers": [{
-                "name": "Authorization",
-                "description": "Bearer and the caller token that the owner of this agent gave you",
-                "isRequired": true,
-                "isSecret": true
-            }]
         }]
     });
+    // An endpoint that takes requests without a token names no header.
+    if !config.inbound.anonymous {
+        card["remotes"][0]["headers"] = json!([{
+            "name": "Authorization",
+            "description": "Bearer and the caller token that the owner of this agent gave you",
+            "isRequired": true,
+            "isSecret": true
+        }]);
+    }
     if let Some(title) = &config.inbound.title {
         card["title"] = json!(title.trim());
     }
@@ -362,7 +371,7 @@ impl ServerHandler for InboundServer {
             },
             "get_request" => match text_arg(&request.arguments, "request_id") {
                 None => failed(ApiError::Invalid("`request_id` must be a string".into())),
-                Some(_) if !state.may_read(caller.id) => failed(ApiError::NotAllowed(format!(
+                Some(_) if !state.may_read(&caller) => failed(ApiError::NotAllowed(format!(
                     "a caller may read {MAX_READS_PER_MINUTE} times a minute; wait a little"
                 ))),
                 Some(id) => match state.engine.request(&caller, &id) {

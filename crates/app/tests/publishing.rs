@@ -636,3 +636,39 @@ fn a_save_that_does_not_touch_the_skills_keeps_them_also_with_a2a_off(cx: &mut T
     assert!(!stored.a2a);
     assert_eq!(stored.skills, inbound.skills);
 }
+
+#[gpui_kit::test]
+fn the_owner_turns_the_token_check_off_only_for_the_internal_listener(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let rig = rt.block_on(common::rig());
+    let (window, shell) = open_agent(cx, &rt, &rig);
+    on_screen(cx, window, |window, cx| {
+        // A token is required unless the owner says otherwise.
+        assert_eq!(label(window, "inbound-token"), "Caller token: required");
+        window.click("inbound-on", cx);
+        retype(window, cx, "inbound-description", "Questions about deploys.");
+        window.click("inbound-anonymous", cx);
+        window.click("inbound-public", cx);
+        window.click("save-inbound", cx);
+    });
+    wait_for_saves(cx, &shell, 1);
+    on_screen(cx, window, |window, cx| {
+        // The public listener always requires a token, so the server refuses and keeps nothing.
+        let result = label(window, "inbound-result");
+        assert!(result.contains("inbound.anonymous"), "{result}");
+        window.click("inbound-public", cx);
+        window.click("save-inbound", cx);
+    });
+    wait_for_saves(cx, &shell, 2);
+    assert!(rt.block_on(rig.engine.inbound_settings("kim")).unwrap().anonymous);
+    wait_until(cx, &shell, "the new status", |s| {
+        s.state.inbound_status.as_ref().is_some_and(|status| status.anonymous)
+    });
+    on_screen(cx, window, |window, _| {
+        assert_eq!(label(window, "inbound-result"), "Saved");
+        assert_eq!(
+            label(window, "inbound-token"),
+            "Caller token: not required. Anyone who reaches the listener can ask."
+        );
+    });
+}

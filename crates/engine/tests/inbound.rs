@@ -8,6 +8,7 @@ use bunsin_core::approval::ApprovalState;
 use bunsin_core::event::InboundEvent;
 use bunsin_core::inbound::{
     FOLLOW_UP_RATIONALE, INBOUND_SOURCE, MAX_ASKS_PER_HOUR, MAX_OPEN_REQUESTS, REPLY_TOOL, RequestState, RequestStatus,
+    anonymous_caller,
 };
 use bunsin_core::llm::{CompletionRequest, CompletionResponse, LlmError, StopReason, Usage};
 use bunsin_core::policy::{OutgoingText, Tier, ToolClass, ToolRule};
@@ -819,4 +820,50 @@ async fn a_reply_rule_that_lets_no_answer_wait_gives_the_owner_a_note_to_decline
     assert_eq!(status(&rig, &bot, &request).status, RequestStatus::PendingApproval);
     rig.engine.reject("kim", note, "no").await.unwrap();
     assert_eq!(status(&rig, &bot, &request).status, RequestStatus::Declined);
+}
+
+#[tokio::test]
+async fn requests_without_a_token_share_one_caller_one_limit_and_no_list() {
+    let mut settings = open(config());
+    settings.inbound.anonymous = true;
+    settings.policy.rules.get_mut("slack/post").unwrap().tier = Tier::Autonomous;
+    let rig = rig().await;
+    rig.engine.set_profile_config("kim", settings).await.unwrap();
+    let anyone = anonymous_caller("kim");
+    // The same message ID twice makes two requests: it names a request only within one client.
+    let first = rig.engine.send_message(&anyone, "When?", "msg-1", None).unwrap();
+    let second = rig.engine.send_message(&anyone, "Who?", "msg-1", None).unwrap();
+    assert_ne!(first.request_id, second.request_id);
+    assert!(rig.engine.caller_requests(&anyone).unwrap().is_empty());
+    assert_eq!(
+        rig.engine.caller_request(&anyone, &first.request_id).unwrap().status,
+        RequestStatus::Working
+    );
+    // A caller with a token keeps its own list and its message IDs.
+    let bot = caller(&rig, "bot");
+    let own = rig.engine.send_message(&bot, "When?", "msg-1", None).unwrap();
+    assert_eq!(rig.engine.send_message(&bot, "When?", "msg-1", None).unwrap(), own);
+    assert_eq!(rig.engine.caller_requests(&bot).unwrap().len(), 1);
+
+    // All clients without a token share one hourly limit.
+    for _ in 2..MAX_ASKS_PER_HOUR {
+        rig.engine.ask(&anyone, "When?").unwrap();
+    }
+    assert!(matches!(rig.engine.ask(&anyone, "When?"), Err(ApiError::NotAllowed(_))));
+
+    // An autonomous write for such a request still waits for the owner.
+    rig.llm.reply(&post("all clear"), 10);
+    for _ in 0..MAX_ASKS_PER_HOUR {
+        rig.llm.reply(&ignore(), 10);
+    }
+    rig.engine.drain_intake().await;
+    let inbox = rig.engine.snapshot("kim").await.unwrap().inbox;
+    let write = inbox
+        .iter()
+        .find(|item| matches!(&item.body, InboxBody::ToolCall { tool, .. } if tool == "slack/post"))
+        .expect("the write waits");
+    assert_eq!(write.state, ApprovalState::Pending);
+    assert!(rig.slack.calls().is_empty());
+    // The owner sees that nobody checked who asked.
+    assert!(all_requests(&rig).contains("caller:anyone (no token)"));
 }

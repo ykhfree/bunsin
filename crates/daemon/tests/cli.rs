@@ -235,19 +235,21 @@ fn the_operator_names_the_ard_publishers_and_the_owner_reads_the_listing() {
     let shown = stdout_of(server.run(&kim, &["inbound", "kim"]), "inbound");
     let lines: Vec<&str> = shown.lines().collect();
     assert_eq!(lines[0], "endpoint\ton\tinternal");
+    // Callers need a token unless the owner turns the check off.
+    assert_eq!(lines[1], "caller token\trequired");
     assert_eq!(
-        lines[1],
+        lines[2],
         "internal\thttp://127.0.0.1/agents/kim/mcp\thttp://127.0.0.1/agents/kim/mcp/server-card\t\
          http://127.0.0.1/.well-known/ard.json"
     );
-    assert_eq!(lines[2], "ard\turn:air:acme.com:kim\tlisted on: internal");
+    assert_eq!(lines[3], "ard\turn:air:acme.com:kim\tlisted on: internal");
     assert!(
-        lines[3].starts_with("warning\tthe entry has 1 representative queries"),
+        lines[4].starts_with("warning\tthe entry has 1 representative queries"),
         "{shown}"
     );
     // An IP address cannot be an SVCB target, so the DNS line says why there is no record.
     assert_eq!(
-        lines[4],
+        lines[5],
         "dns\t; no _entries._agents record for http://127.0.0.1/: \
          the SVCB target must be a host name, not an IP address"
     );

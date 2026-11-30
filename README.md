@@ -120,11 +120,11 @@ The tables below give one line for each command. The linked section has the deta
 
 | Command | What it does |
 |---|---|
-| `scripts/setup.sh` or `scripts/setup.sh start` | Builds `bunsind`, creates the profile and an access token, and starts `bunsind serve --allow-stdio-connectors` in the background. It ends with the address, the token and the address of the A2A Agent Card, or why there is none. |
+| `scripts/setup.sh` or `scripts/setup.sh start` | Builds `bunsind`, creates the profile and an access token, and starts `bunsind serve --allow-stdio-connectors` in the background. It also makes a caller token. It ends with the address, the access token, the address of the A2A Agent Card or why there is none, and the bearer token that callers send. |
 | `scripts/setup.sh app` | Opens the desktop window with the saved address and token (macOS). |
 | `scripts/setup.sh token` | Prints only the access token. |
 | `scripts/setup.sh env` | Prints the `export` lines of `BUNSIN_SERVER`, `BUNSIN_TOKEN` and `BUNSIN_PROFILE`. |
-| `scripts/setup.sh status` | Shows whether the server runs, the status of the profile, the address, the token and the address of the A2A Agent Card. |
+| `scripts/setup.sh status` | Shows whether the server runs, the status of the profile, the address, the token, the address of the A2A Agent Card and the bearer token that callers send. |
 | `scripts/setup.sh logs` | Follows the server log. |
 | `scripts/setup.sh stop` | Stops the server. It waits for running requests. |
 
@@ -339,7 +339,8 @@ checking it, `--with-app` adds the window on macOS, and `--no-build` skips the r
 `bunsind serve --allow-stdio-connectors` in the background, so the profile can save command
 connectors. With this flag, every profile owner can run any program as your user. It keeps
 everything in `.bunsin/` in the repository, which git ignores: the data folder, the log, the
-PID file and `agent.env` with the address and the token. It skips each step that is done
+PID file, `agent.env` with the address and the access token, and `caller.env` with a caller
+token for A2A and MCP callers. It skips each step that is done
 already, so you can run it again at any time. It can also save the LLM endpoint, connectors
 and a settings file:
 
@@ -1490,6 +1491,18 @@ bunsind caller-revoke kim 1                        # the next request with it is
 
 - A caller token opens only the inbound endpoint of your profile. It opens nothing of the
   control API, and an access token opens nothing of the inbound endpoint.
+- **Requests without a token.** With `"anonymous": true` in `inbound` (in the window: "Take
+  requests without a caller token"), the endpoint does not read `Authorization`: anyone who
+  reaches the listener can ask, over A2A and MCP. It is off by default, and only for the scope
+  `internal`: the public listener always requires a caller token.
+  - All such requests share one caller, named `anyone (no token)` in your inbox. They share its
+    limits: 20 questions an hour and 120 reads a minute, for all of them together.
+  - A client finds its request only by its request ID: `ListTasks` returns none, and a repeated
+    `messageId` makes a new request, because two clients may use the same ID.
+  - The Agent Card names no security scheme, and the server card names no header.
+  - Every answer and every write still waits for your approval, but each question costs LLM
+    calls. Turn it on only where you trust everyone who reaches the listener.
+  - The control API always requires an access token. This setting does not change it.
 - The server keeps only the hash of a caller token. A revoked token stays in the list with
   the time of its revocation.
 - The window lists the caller tokens in the Agent view. There you create one (the window
@@ -1622,7 +1635,7 @@ The endpoint can also speak A2A v1.0 (the JSON-RPC binding). It is off by defaul
 with `"a2a": true` in `inbound`. The listeners that serve the MCP endpoint then serve A2A too.
 
 - **Address:** `POST <listener URL>/agents/<profile>/a2a`. The caller sends the same caller
-  token: `Authorization: Bearer <caller token>`.
+  token: `Authorization: Bearer <caller token>`, unless the endpoint takes requests without a token.
 - **Agent Card:** `GET <listener URL>/agents/<profile>/a2a/agent-card.json` (`application/json`,
   no token needed). It holds the title (or the profile ID), the description, the endpoint URL,
   the security scheme `callerToken` (HTTP Bearer) and the skills. It never holds a token or the
@@ -1781,7 +1794,8 @@ the card offers "Load the server's version" and "Save anyway". A save passes the
 server rules as a settings file, for example the operator's list of ARD publisher domains and the
 address rules. The settings file and these cards change the same settings.
 
-- **Inbound endpoint and ARD listing** (Agent view): on or off, the public listener, A2A, the
+- **Inbound endpoint and ARD listing** (Agent view): on or off, the public listener, A2A,
+  requests without a caller token, the
   description and title of the server card, and the ARD listing (publisher domain, namespace,
   agent name, the questions it answers well, one per line, and the tags, with commas), and the
   skills of the Agent Card: **Add a skill**, **Edit** and **Remove**. Save waits while the fields

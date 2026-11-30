@@ -141,8 +141,10 @@ async fn card_of(state: &Inbound, profile: &str, request: &HeaderMap) -> Respons
         provider: None,
         documentation_url: None,
         icon_url: None,
-        security_schemes: Some(HashMap::from([(TOKEN_SCHEME.to_owned(), scheme)])),
-        security_requirements: Some(vec![HashMap::from([(TOKEN_SCHEME.to_owned(), Vec::new())])]),
+        // An endpoint that takes requests without a token names no scheme and requires none.
+        security_schemes: (!inbound.anonymous).then(|| HashMap::from([(TOKEN_SCHEME.to_owned(), scheme)])),
+        security_requirements: (!inbound.anonymous)
+            .then(|| vec![HashMap::from([(TOKEN_SCHEME.to_owned(), Vec::new())])]),
         signatures: None,
     };
     let body = serde_json::to_string(&card).expect("a card is JSON");
@@ -546,7 +548,7 @@ fn task(found: &CallerRequest) -> Task {
 
 /// Counts a read of the caller. The MCP tool `get_request` counts in the same place.
 fn read_allowed(state: &Inbound, caller: &Caller) -> Result<(), JsonRpcError> {
-    if state.may_read(caller.id) {
+    if state.may_read(caller) {
         return Ok(());
     }
     Err(limited(format!(

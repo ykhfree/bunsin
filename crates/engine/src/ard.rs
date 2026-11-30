@@ -256,6 +256,7 @@ impl Engine {
         Ok(InboundStatus {
             enabled: inbound.enabled,
             scope: inbound.scope,
+            anonymous: inbound.anonymous,
             endpoints,
             ard,
             webhooks,

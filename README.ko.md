@@ -110,11 +110,11 @@ Bunsin의 명령은 세 종류입니다.
 
 | 명령 | 하는 일 |
 |---|---|
-| `scripts/setup.sh` 또는 `scripts/setup.sh start` | `bunsind`를 빌드하고, 프로필과 접속 token을 만들고, `bunsind serve --allow-stdio-connectors`를 백그라운드로 띄웁니다. 끝에 주소, token, A2A Agent Card 주소를 출력합니다. card가 없으면 그 이유를 출력합니다. |
+| `scripts/setup.sh` 또는 `scripts/setup.sh start` | `bunsind`를 빌드하고, 프로필과 접속 token을 만들고, `bunsind serve --allow-stdio-connectors`를 백그라운드로 띄웁니다. 호출자 token도 만듭니다. 끝에 주소, 접속 token, A2A Agent Card 주소(없으면 그 이유), 호출자가 보낼 bearer token을 출력합니다. |
 | `scripts/setup.sh app` | 저장된 주소와 token으로 데스크톱 창을 엽니다(macOS). |
 | `scripts/setup.sh token` | 접속 token만 출력합니다. |
 | `scripts/setup.sh env` | `BUNSIN_SERVER`, `BUNSIN_TOKEN`, `BUNSIN_PROFILE`의 `export` 줄을 출력합니다. |
-| `scripts/setup.sh status` | 서버가 떠 있는지, 프로필의 상태, 주소, token, A2A Agent Card 주소를 보여 줍니다. |
+| `scripts/setup.sh status` | 서버가 떠 있는지, 프로필의 상태, 주소, token, A2A Agent Card 주소, 호출자가 보낼 bearer token을 보여 줍니다. |
 | `scripts/setup.sh logs` | 서버 로그를 따라 읽습니다. |
 | `scripts/setup.sh stop` | 서버를 멈춥니다. 실행 중인 요청을 기다립니다. |
 
@@ -328,7 +328,8 @@ scripts/setup.sh                 # 이 컴퓨터에서 서버를 띄우고 프�
 `bunsind serve --allow-stdio-connectors`를 백그라운드로 띄웁니다. 이 옵션이 있어야 프로필에 명령
 커넥터를 저장할 수 있습니다. 대신 모든 프로필 소유자가 내 사용자 권한으로 아무 프로그램이나 실행할 수
 있습니다. 모든 것을 저장소의 `.bunsin/`에 둡니다(git이 무시합니다): data 폴더, 로그, PID 파일,
-주소와 토큰이 든 `agent.env`. 이미 된 단계는 건너뛰므로 언제든 다시 실행해도 됩니다.
+주소와 접속 토큰이 든 `agent.env`, A2A와 MCP 호출자용 호출자 token이 든 `caller.env`.
+이미 된 단계는 건너뛰므로 언제든 다시 실행해도 됩니다.
 LLM endpoint, 커넥터, 설정 파일도 함께 저장할 수 있습니다.
 
 ```sh
@@ -1308,6 +1309,13 @@ bunsind caller-revoke kim 1                        # 그 token의 다음 요청�
 ```
 
 - 호출자 token은 내 프로필의 인바운드 endpoint만 엽니다. 제어 API는 열지 못합니다. 접속 token은 인바운드 endpoint를 열지 못합니다.
+- **token 없는 요청.** `inbound`에 `"anonymous": true`를 넣으면(창에서는 "Take requests without a caller token") endpoint가 `Authorization`을 읽지 않습니다.
+  리스너에 닿는 누구나 A2A와 MCP로 물을 수 있습니다. 기본은 꺼져 있고, 범위가 `internal`일 때만 켤 수 있습니다. 공개 리스너는 언제나 호출자 token을 요구합니다.
+  - 이런 요청은 모두 호출자 하나를 나눠 씁니다. 승인함에는 `anyone (no token)`으로 보입니다. 한도도 함께 씁니다: 모두 합쳐 시간당 질문 20개, 1분에 읽기 120번.
+  - 클라이언트는 요청 ID로만 자기 요청을 찾습니다. `ListTasks`는 아무것도 돌려주지 않고, 같은 `messageId`도 새 요청이 됩니다. 두 클라이언트가 같은 ID를 쓸 수 있기 때문입니다.
+  - Agent Card는 보안 방식을 싣지 않고, server card는 헤더를 싣지 않습니다.
+  - 모든 답과 쓰기는 여전히 소유자의 승인을 기다리지만, 질문마다 LLM 호출 비용이 듭니다. 리스너에 닿는 모든 사람을 신뢰할 때만 켜십시오.
+  - 제어 API는 언제나 접속 token을 요구합니다. 이 설정과 상관없습니다.
 - 서버는 호출자 token의 해시만 저장합니다. 폐기한 token은 폐기 시각과 함께 목록에 남습니다.
 - 창의 Agent 화면이 호출자 token을 보여 줍니다. 거기서 token을 만들고(창이 한 번만 보여 줍니다), 두 번 눌러 폐기합니다.
 
@@ -1410,7 +1418,7 @@ bunsind caller-revoke kim 1                        # 그 token의 다음 요청�
 endpoint는 A2A v1.0(JSON-RPC binding)도 말할 수 있습니다. 기본은 꺼져 있습니다. `inbound`에 `"a2a": true`를 넣으면 켜집니다.
 그러면 MCP endpoint를 제공하는 리스너가 A2A도 제공합니다.
 
-- **주소:** `POST <리스너 URL>/agents/<프로필>/a2a`. 호출자는 같은 호출자 token을 보냅니다: `Authorization: Bearer <호출자 token>`.
+- **주소:** `POST <리스너 URL>/agents/<프로필>/a2a`. 호출자는 같은 호출자 token을 보냅니다: `Authorization: Bearer <호출자 token>`. endpoint가 token 없는 요청을 받으면 보내지 않아도 됩니다.
 - **Agent Card:** `GET <리스너 URL>/agents/<프로필>/a2a/agent-card.json`(`application/json`, token 불필요).
   제목(없으면 프로필 ID), 설명, endpoint URL, 보안 방식 `callerToken`(HTTP Bearer), skill을 담습니다. token과 소유자 이름은 담지 않습니다.
   직접 정한 skill이 없으면 card에는 skill `ask` 하나가 있고, 그 tags와 예는 ARD 항목의 tags와 대표 질문입니다.
@@ -1539,7 +1547,7 @@ notes 설정과 평가 설정도 Settings에 있습니다.
 저장은 설정 파일과 같은 검사와 서버 규칙을 지납니다. 예를 들어 운영자의 ARD publisher 도메인 목록과 주소 규칙입니다.
 설정 파일과 이 카드들은 같은 설정을 바꿉니다.
 
-- **Inbound endpoint and ARD listing**(Agent 화면): 켜고 끄기, 공개 listener, A2A, server card의 설명과 제목, ARD 등록(publisher 도메인, namespace, agent 이름, 잘 답하는 질문을 한 줄에 하나씩, 쉼표로 나눈 tags)을 정합니다.
+- **Inbound endpoint and ARD listing**(Agent 화면): 켜고 끄기, 공개 listener, A2A, token 없는 요청, server card의 설명과 제목, ARD 등록(publisher 도메인, namespace, agent 이름, 잘 답하는 질문을 한 줄에 하나씩, 쉼표로 나눈 tags)을 정합니다.
   Agent Card의 skill도 **Add a skill**, **Edit**, **Remove**로 정합니다. skill 입력란이 열려 있는 동안 Save는 기다립니다.
   양식 위에는 listener마다 endpoint 주소, 항목마다 identifier, 등록한 catalog, catalog가 빼는 이유, 그리고 DNS 글을 보여 줍니다(`bunsind inbound`와 같습니다).
   카드는 설정 파일의 trust manifest를 그대로 둡니다.

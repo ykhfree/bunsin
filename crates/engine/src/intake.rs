@@ -14,9 +14,9 @@ use bunsin_core::approval::ApprovalState;
 use bunsin_core::context::ToolHint;
 use bunsin_core::event::{Channel, InboundEvent};
 use bunsin_core::inbound::{
-    Asked, CallerRequest, FOLLOW_UP_RATIONALE, FOLLOW_UP_TEXT, INBOUND_SOURCE, MAX_ASKS_PER_HOUR, MAX_OPEN_REQUESTS,
-    MAX_QUESTION_CHARS, REPLY_TEXT, REPLY_TOOL, RequestState, RequestStatus, is_inbound_tool, reply_description,
-    reply_schema, request_status,
+    ANONYMOUS_CALLER_ID, Asked, CallerRequest, FOLLOW_UP_RATIONALE, FOLLOW_UP_TEXT, INBOUND_SOURCE, MAX_ASKS_PER_HOUR,
+    MAX_OPEN_REQUESTS, MAX_QUESTION_CHARS, REPLY_TEXT, REPLY_TOOL, RequestState, RequestStatus, is_inbound_tool,
+    reply_description, reply_schema, request_status,
 };
 use bunsin_core::marker::mark_args;
 use bunsin_core::policy::{Decision, OutgoingText, Tier, ToolClass, ToolRule};
@@ -122,9 +122,14 @@ impl Engine {
         &self,
         caller: &Caller,
         question: &str,
-        message: IntakeMessage<'_>,
+        mut message: IntakeMessage<'_>,
         protocol: &str,
     ) -> ApiResult<CallerRequest> {
+        // All requests without a token share one caller. A message ID names a request only within one
+        // client, so two clients that send `msg-1` would get each other's task. It is not kept for them.
+        if caller.id == ANONYMOUS_CALLER_ID {
+            message.message_id = None;
+        }
         let store = self.store(&caller.profile)?;
         let config = Self::config(&store)?;
         if !config.inbound.enabled {
@@ -237,7 +242,12 @@ impl Engine {
 
     /// The newest requests of this caller, the newest arrival first, at most `MAX_LISTED_REQUESTS`.
     /// The questions that the caller asked over MCP are in it too.
+    /// Requests without a token share one caller, so they list nothing: a list would show every
+    /// client the questions and answers of the others. Each finds its own by the request ID.
     pub fn caller_requests(&self, caller: &Caller) -> ApiResult<Vec<CallerRequest>> {
+        if caller.id == ANONYMOUS_CALLER_ID {
+            return Ok(Vec::new());
+        }
         let store = self.store(&caller.profile)?;
         store
             .caller_intakes(INBOUND_SOURCE, caller.id, MAX_LISTED_REQUESTS)

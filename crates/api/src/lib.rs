@@ -527,6 +527,9 @@ pub struct ApiConnectorUpdate {
 pub struct InboundStatus {
     pub enabled: bool,
     pub scope: InboundScope,
+    /// True if the endpoint takes requests without a caller token (`inbound.anonymous`).
+    #[serde(default)]
+    pub anonymous: bool,
     /// One for each listener for callers that serves the endpoint now.
     pub endpoints: Vec<InboundEndpoint>,
     /// One for each entry of the listing: the MCP entry, and the A2A entry if A2A is on.

@@ -16,9 +16,10 @@
 #   2. creates the profile in the data folder           (bunsind profile-add)
 #   3. creates an access token and saves it              (bunsind token-add)
 #   4. starts `bunsind serve --allow-stdio-connectors` in the background and waits for it
-#   5. optional: saves the settings file                 (bunsind config-set)
-#   6. optional: saves the LLM endpoint and tests it     (bunsind llm-set, llm-test)
-#   7. optional: saves the connectors and lists tools    (bunsind connector-set, tools)
+#   5. creates a caller token for A2A and MCP callers and saves it    (bunsind caller-add)
+#   6. optional: saves the settings file                 (bunsind config-set)
+#   7. optional: saves the LLM endpoint and tests it     (bunsind llm-set, llm-test)
+#   8. optional: saves the connectors and lists tools    (bunsind connector-set, tools)
 #
 # Options of start:
 #   --profile <id>         Profile ID: 1 to 40 of a-z, 0-9 and `-`. Default: your user name.
@@ -50,7 +51,8 @@
 #   token    Prints only the access token, for example: scripts/setup.sh token | pbcopy
 #   stop     Stops the server (SIGTERM; it waits for running requests).
 #   status   Shows whether the server runs, the status of the profile, the address and the token,
-#            and the address of the A2A Agent Card (start prints it too).
+#            the address of the A2A Agent Card, and the bearer token that its callers send
+#            (start prints them too).
 #   env      Prints the export lines for the command line: eval "$(scripts/setup.sh env)"
 #   logs     Follows the server log.
 #
@@ -125,6 +127,9 @@ data_dir="$state_dir/data"
 pid_file="$state_dir/bunsind.pid"
 log_file="$state_dir/bunsind.log"
 env_file="$state_dir/agent.env"
+# The caller token apart from agent.env, which start writes again when it replaces the access token.
+caller_file="$state_dir/caller.env"
+caller_label="scripts/setup.sh caller"
 bin="${CARGO_TARGET_DIR:-"$repo/target"}/release/bunsind"
 
 # The values of an earlier start, so that stop, status and env need no options.
@@ -204,6 +209,7 @@ show_card() {
     fi
     if printf '%s\n' "$lines" | grep -q '^a2a'; then
         printf '%s\n' "$lines" | awk -F'\t' '$1 == "a2a" { printf "  %-19s%s\n", $2 " listener", $4 }'
+        show_bearer "$lines"
         # The well-known address holds the card only for the profile of --a2a-root-profile.
         root=$(printf '%s\n' "$args" | sed -n 's/.*--a2a-root-profile[ =]\([^ ]*\).*/\1/p')
         if [ "$root" = "$BUNSIN_PROFILE" ]; then
@@ -231,6 +237,46 @@ show_card() {
             echo "    $(me start) -- --internal-listen 127.0.0.1:9001 --internal-url http://127.0.0.1:9001"
             ;;
     esac
+}
+
+# The bearer token that callers send, from the `caller token` line of `bunsind inbound`.
+show_bearer() {
+    local token
+    if printf '%s\n' "$1" | grep -q "^caller token$(printf '\t')not required"; then
+        printf '  %-19s%s\n' "Authorization" "not needed: anyone who reaches the listener can ask"
+        return 0
+    fi
+    token=$(sed -n 's/^export BUNSIN_CALLER_TOKEN=//p' "$caller_file" 2>/dev/null || true)
+    if [ -n "$token" ]; then
+        printf '  %-19s%s\n' "Authorization" "Bearer $token"
+        echo "  The caller token lets its holder ask this agent: give it only to callers you trust."
+    else
+        printf '  %-19s%s\n' "Authorization" "Bearer <caller token>: run $(me start) to make one"
+    fi
+}
+
+# Makes the caller token that this script prints, once. The server keeps only its hash, so the
+# token is kept in caller.env. A new one replaces it if the profile changed, or if the server has
+# no valid token of this script any more (a new data folder, or the owner revoked it).
+ensure_caller() {
+    local saved="" saved_profile="" token
+    if [ -f "$caller_file" ]; then
+        saved=$(sed -n 's/^export BUNSIN_CALLER_TOKEN=//p' "$caller_file")
+        saved_profile=$(sed -n 's/^export BUNSIN_CALLER_PROFILE=//p' "$caller_file")
+    fi
+    if [ -n "$saved" ] && [ "$saved_profile" = "$profile" ] &&
+        "$bin" callers "$profile" 2>/dev/null |
+        awk -F'\t' -v label="$caller_label" '$2 == "valid" && $3 == label { found = 1 } END { exit !found }'; then
+        return 0
+    fi
+    say "create a caller token for $profile"
+    token=$("$bin" caller-add "$profile" --label "$caller_label" 2>/dev/null)
+    (
+        umask 077
+        printf '%s\n' "# Written by scripts/setup.sh. The caller token is secret: give it only to callers you trust." \
+            "export BUNSIN_CALLER_PROFILE=$profile" "export BUNSIN_CALLER_TOKEN=$token" >"$caller_file"
+    )
+    echo "saved in $caller_file"
 }
 
 new_token() {
@@ -379,6 +425,7 @@ for _ in $(seq 1 60); do
 done
 $ready || die "the server does not answer at $server: $out"
 echo "$out"
+ensure_caller
 
 if [ -n "$config" ]; then
     say "save the settings of $config"

@@ -1842,6 +1842,8 @@ async fn run(cli: Cli) -> Result<(), String> {
             let word = |scope: &bunsin_core::inbound::InboundScope| json(scope).trim_matches('"').to_owned();
             let state = if status.enabled { "on" } else { "off" };
             println!("endpoint\t{state}\t{}", word(&status.scope));
+            let token = if status.anonymous { "not required" } else { "required" };
+            println!("caller token\t{token}");
             for endpoint in &status.endpoints {
                 println!(
                     "{}\t{}\t{}\t{}",

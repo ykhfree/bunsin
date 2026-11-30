@@ -21,8 +21,8 @@ use gpui_kit::{
 };
 use std::collections::BTreeMap;
 
-const INBOUND_HELP: &str = "Other people's agents ask your agent questions here, with a caller token. \
-    Every answer waits for your approval. The ARD listing puts the endpoint into the catalog of each listener \
+const INBOUND_HELP: &str = "Other people's agents ask your agent questions here, with a caller token \
+    unless you turn the token check off. Every answer waits for your approval. The ARD listing puts the endpoint into the catalog of each listener \
     that serves it, under a publisher domain that the server operator allows.";
 const REGISTRIES_HELP: &str = "The agent may search these ARD registries for agents and tools. \
     The results are data written by others. The agent cannot call what it finds; you add it first.";
@@ -65,6 +65,8 @@ pub struct InboundForm {
     enabled: bool,
     public: bool,
     a2a: bool,
+    /// True if the endpoint takes requests without a caller token.
+    anonymous: bool,
     listed: bool,
     title: Entity<InputState>,
     description: Entity<InputState>,
@@ -106,6 +108,7 @@ impl InboundForm {
             enabled: false,
             public: false,
             a2a: false,
+            anonymous: false,
             listed: false,
             title: input("Optional, for example Kim's agent", window, cx),
             description: input("For example: questions about the deploy schedule", window, cx),
@@ -151,6 +154,7 @@ impl InboundForm {
             }),
             a2a: self.a2a,
             skills: self.skills.clone(),
+            anonymous: self.anonymous,
         }
     }
 
@@ -201,6 +205,7 @@ impl InboundForm {
         self.enabled = config.enabled;
         self.public = config.scope == InboundScope::Public;
         self.a2a = config.a2a;
+        self.anonymous = config.anonymous;
         self.listed = config.ard.is_some();
         let ard = config.ard.clone().unwrap_or_default();
         set(&self.title, config.title.as_deref().unwrap_or_default(), window, cx);
@@ -659,6 +664,14 @@ impl Shell {
             .flex_col()
             .gap_2()
             .child(labelled("inbound-state", state))
+            .child(labelled(
+                "inbound-token",
+                if status.anonymous {
+                    "Caller token: not required. Anyone who reaches the listener can ask."
+                } else {
+                    "Caller token: required"
+                },
+            ))
             .children(addresses)
             .children(entries)
             .children(dns)
@@ -710,6 +723,12 @@ impl Shell {
                 "Serve it over A2A too, with an Agent Card",
                 form.a2a,
                 |f, on| f.a2a = on,
+            ))
+            .child(toggle(
+                "inbound-anonymous",
+                "Take requests without a caller token (internal listener only: anyone who reaches it can ask)",
+                form.anonymous,
+                |f, on| f.anonymous = on,
             ))
             .child(input(
                 "What callers can ask about",

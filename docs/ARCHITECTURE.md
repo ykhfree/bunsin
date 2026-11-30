@@ -479,6 +479,10 @@
   - 호출자는 소유자의 결정만 본다. agent의 선택(무시, 거부된 호출, 기록만, 포기)은 `pending_approval`로 보인다.
     질문이 그 선택을 agent가 읽은 내용에 따르게 만들면, 호출자가 승인 없이 1비트씩 알아내기 때문이다.
   - 그래서 agent가 답하지 않은 질문(ignored, denied, recorded)에는 넘김 항목이 생긴다. 소유자가 기각하면 `declined`가 된다.
+  - **token 없는 요청**(`inbound.anonymous`, 기본 false, `scope: internal`일 때만): `admit`이 설정을 먼저 읽고, 켜져 있으면 `Authorization`을 읽지 않고
+    예약 호출자 `anonymous_caller`(ID 0, 이름 `anyone (no token)`)를 넣는다. 토큰 ID는 1부터라 겹치지 않는다. 한도(시간당 20, 분당 읽기 120)는 이 호출자 하나로 센다.
+    클라이언트끼리 서로의 요청을 보지 못하게 `messageId`를 저장하지 않고(중복 처리 없음), `ListTasks`와 요청 목록은 비운다. 요청 ID(128비트)만이 열쇠다.
+    Agent Card는 `securitySchemes`와 `securityRequirements`를, server card는 `headers`를 빼고, `bunsind inbound`는 `caller token` 줄로 알린다. 제어 API는 바뀌지 않는다.
   - **답 대신 한 일**(`follow_up_caller`): 요청의 이벤트에서 답이 아닌 호출이 executed가 되면(커넥터 호출 성공, 코딩 작업 성공, unknown을 done으로 정리),
     서버가 답 항목을 pending으로 만든다. 글은 고정 문구 "Done."이고 rationale은 `FOLLOW_UP_RATIONALE`이다. 호출 결과는 읽은 자료라서 넣지 않고, 소유자가 고쳐서 알린다.
     취소된 요청, 답 항목이 이미 있는 요청에는 만들지 않는다. 답 규칙이 pending을 허락하지 않으면(observe, draft, 정지 스위치, 규칙 없음) 넘김 항목을 만든다.
