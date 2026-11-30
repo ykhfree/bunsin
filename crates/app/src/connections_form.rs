@@ -9,6 +9,7 @@ use bunsin_api::{
     ApiConnectorUpdate, CommandConnectorUpdate, ConnectorConnection, ConnectorEnabled, ConnectorUpdate, Expected,
     LlmConnection, LlmUpdate, OAuthState, SecretChange, TokenChange, TokenSource, ToolsReport,
 };
+use bunsin_core::policy::ToolRule;
 use bunsin_core::settings::{
     ANTHROPIC_BASE_URL, ANTHROPIC_DEFAULT_MODEL, ApiAuthMethod, ApiConfig, ApiService, ConnectorKind, McpConfig,
     SLACK_BASE_URL, Wire, default_timeout_secs,
@@ -200,6 +201,8 @@ const ENABLE_NOTE: &str = "Approves this list and lets the agent read, without a
     marks read-only and that has no rule yet. The mark is the server's own claim. Other tools stay off until you \
     give them a rule in Permissions.";
 
+const ENABLE_DONE: &str = "Every tool that the server marks read-only has a rule already.";
+
 /// Which tools of a checked list the server marks read-only.
 fn read_only_text(report: &ToolsReport) -> String {
     let names: Vec<&str> = report
@@ -213,6 +216,22 @@ fn read_only_text(report: &ToolsReport) -> String {
     } else {
         format!("The server marks read-only: {}", names.join(", "))
     }
+}
+
+/// The tools of a checked list that the server marks read-only and that have no rule yet: the
+/// ones the enable button would turn on. `rules` is `None` until the window has loaded them.
+fn reads_to_turn_on<'a>(
+    report: &'a ToolsReport,
+    connector: &str,
+    rules: Option<&BTreeMap<String, ToolRule>>,
+) -> Vec<&'a str> {
+    report
+        .tools
+        .iter()
+        .filter(|t| t.read_only)
+        .filter(|t| rules.is_none_or(|rules| !rules.contains_key(&format!("{connector}/{}", t.name))))
+        .map(|t| t.name.as_str())
+        .collect()
 }
 
 /// What a click on the enable button did.
@@ -1066,20 +1085,27 @@ impl Shell {
                     row = row
                         .child(labelled("tools", tools_text(report)))
                         .child(labelled("read-only-tools", read_only_text(report)));
-                    let enable = UiCommand::EnableConnector {
-                        profile: profile.to_owned(),
-                        name: name.to_owned(),
-                        shown: pin(&report.tools),
-                    };
-                    row = row
-                        .child(
-                            Button::new("enable-connector")
-                                .small()
-                                .outline()
-                                .label("Let the agent read with it")
-                                .on_click(send(enable)),
-                        )
-                        .child(labelled_as("enable-note", ENABLE_NOTE, quiet(ENABLE_NOTE, cx)));
+                    // The button shows only while it would turn a tool on.
+                    let rules = self.state.permissions.as_ref().map(|p| &p.rules);
+                    let to_turn_on = reads_to_turn_on(report, name, rules);
+                    if !to_turn_on.is_empty() {
+                        let enable = UiCommand::EnableConnector {
+                            profile: profile.to_owned(),
+                            name: name.to_owned(),
+                            shown: pin(&report.tools),
+                        };
+                        row = row
+                            .child(
+                                Button::new("enable-connector")
+                                    .small()
+                                    .outline()
+                                    .label("Let the agent read with it")
+                                    .on_click(send(enable)),
+                            )
+                            .child(labelled_as("enable-note", ENABLE_NOTE, quiet(ENABLE_NOTE, cx)));
+                    } else if report.tools.iter().any(|t| t.read_only) {
+                        row = row.child(labelled("enable-done", ENABLE_DONE));
+                    }
                     if !report.diff.is_clean() {
                         // The fingerprints of the list on screen. The server refuses them if the list changed meanwhile.
                         let approve = UiCommand::ApproveTools {

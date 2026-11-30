@@ -2335,4 +2335,33 @@ fn the_owner_lets_the_agent_read_with_a_connector_in_one_click(cx: &mut TestAppC
             )
         );
     });
+    // Once every read-only tool has a rule, a new check shows no button, and says why.
+    wait_until(cx, &shell, "the new rules", |s| {
+        s.state
+            .permissions
+            .as_ref()
+            .is_some_and(|p| p.rules.contains_key("slack/search"))
+    });
+    on_screen(cx, window, |window, cx| click_row(window, cx, "slack", "check"));
+    wait_for_commands(cx, &shell, 3);
+    on_screen(cx, window, |window, _| {
+        assert_eq!(row(window, "slack", "enable-connector"), None);
+        assert_eq!(
+            row(window, "slack", "enable-done").as_deref(),
+            Some("Every tool that the server marks read-only has a rule already.")
+        );
+    });
+    // A server that marks nothing read-only gets no button and no such line.
+    rig.slack
+        .set_tools(vec![tool("post", "Post a message"), tool("search", "Search")]);
+    on_screen(cx, window, |window, cx| click_row(window, cx, "slack", "check"));
+    wait_for_commands(cx, &shell, 4);
+    on_screen(cx, window, |window, _| {
+        assert_eq!(
+            row(window, "slack", "read-only-tools").as_deref(),
+            Some("The server marks no tool read-only.")
+        );
+        assert_eq!(row(window, "slack", "enable-connector"), None);
+        assert_eq!(row(window, "slack", "enable-done"), None);
+    });
 }
