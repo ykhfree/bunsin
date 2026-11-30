@@ -94,7 +94,22 @@ pub struct InboundConfig {
     /// All such requests share one caller. False, the default, requires a caller token.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub anonymous: bool,
+    /// Fields of the A2A Agent Card that replace the ones the server makes, such as `name`, `skills`,
+    /// `provider` or `documentationUrl`. The fields in `CARD_SERVER_FIELDS` cannot be written here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_card: Option<Map<String, Value>>,
 }
+
+/// The fields of the Agent Card that only the server writes: they must match what it does.
+pub const CARD_SERVER_FIELDS: [&str; 5] = [
+    "supportedInterfaces",
+    "securitySchemes",
+    "securityRequirements",
+    "capabilities",
+    "signatures",
+];
+/// The largest `inbound.agent_card`, in bytes of its JSON text.
+pub const MAX_CARD_FIELDS_BYTES: usize = 32 * 1024;
 
 /// One skill of the Agent Card (A2A §4.4.5, `AgentSkill`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -379,6 +394,19 @@ impl InboundConfig {
                 "`inbound.anonymous` needs `inbound.scope` `internal`: the public listener requires a caller token"
                     .into(),
             );
+        }
+        if let Some(fields) = &self.agent_card {
+            if let Some(field) = CARD_SERVER_FIELDS.iter().find(|field| fields.contains_key(**field)) {
+                return Err(format!(
+                    "`inbound.agent_card` cannot set `{field}`: the server writes it to match what it does"
+                ));
+            }
+            let size = serde_json::to_string(fields).map_or(usize::MAX, |text| text.len());
+            if size > MAX_CARD_FIELDS_BYTES {
+                return Err(format!(
+                    "`inbound.agent_card` has at most {MAX_CARD_FIELDS_BYTES} bytes"
+                ));
+            }
         }
         if self.skills.len() > MAX_SKILLS {
             return Err(format!("`inbound.skills` has at most {MAX_SKILLS} skills"));
@@ -1063,6 +1091,34 @@ mod tests {
         // The anonymous caller cannot be a token: token IDs start at 1.
         assert_eq!(anonymous_caller("kim").id, 0);
         assert_eq!(anonymous_caller("kim").label, "anyone (no token)");
+    }
+
+    #[test]
+    fn card_fields_may_not_set_what_the_server_writes() {
+        let with = |fields: Value| InboundConfig {
+            agent_card: Some(manifest(fields)),
+            ..InboundConfig::default()
+        };
+        assert_eq!(
+            with(json!({"name": "Kim", "provider": {"organization": "Acme", "url": "https://acme.com"}})).check(),
+            Ok(())
+        );
+        for field in CARD_SERVER_FIELDS {
+            let error = with(json!({field: {}})).check().unwrap_err();
+            assert!(error.contains(field), "{error}");
+        }
+        let room = MAX_CARD_FIELDS_BYTES - r#"{"x-note":""}"#.len();
+        assert_eq!(with(json!({"x-note": "n".repeat(room)})).check(), Ok(()));
+        assert!(
+            with(json!({"x-note": "n".repeat(room + 1)}))
+                .check()
+                .unwrap_err()
+                .contains("bytes")
+        );
+        // Settings without it load and write nothing back.
+        let old: InboundConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.agent_card, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("agent_card"));
     }
 
     #[test]

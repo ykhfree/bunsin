@@ -1445,6 +1445,18 @@ endpoint는 A2A v1.0(JSON-RPC binding)도 말할 수 있습니다. 기본은 꺼
   card 응답에는 `ETag`가 있고, 같은 값을 `If-None-Match`로 보내면 `304 Not Modified`를 받습니다.
 - **버전:** 헤더 `A2A-Version: 1.0` 또는 query parameter `A2A-Version=1.0`을 보냅니다. 1.0만 받습니다. `1.0.2` 같은 patch 번호는 보지 않습니다.
   버전이 없으면 0.3으로 봅니다(A2A §3.6.2). 그래서 버전 없는 호출은 `-32009`를 받습니다.
+- **card 필드 직접 쓰기.** Agent Card는 파일이 아니라 서버가 설정으로 만듭니다.
+  `inbound`의 `agent_card`(창에서는 "Agent Card fields (JSON)")에 JSON 객체를 적으면, 그 필드가 card의 같은 이름 필드를 바꿉니다. 예:
+
+  ```json
+  "agent_card": {"name": "Kim's agent", "documentationUrl": "https://acme.com/kim",
+                 "provider": {"organization": "Acme", "url": "https://acme.com"}}
+  ```
+
+  - 필드는 card의 그 필드를 통째로 바꿉니다. 여기에 `skills`를 적으면 skill 전체가 바뀝니다.
+  - `supportedInterfaces`, `securitySchemes`, `securityRequirements`, `capabilities`, `signatures`는 서버가 실제 동작에 맞춰 씁니다. 이 필드를 적으면 저장을 거부합니다.
+  - 결과가 A2A Agent Card가 아니면 저장을 거부합니다. 예: 글이 아닌 `name`, skill이 없는 card, tag가 없는 skill. 크기는 32 KiB까지입니다.
+  - 호출자는 card를 최대 5분 동안 캐시할 수 있습니다(`Cache-Control: max-age=300`).
 - **skill.** `inbound`의 `skills`가 card의 skill을 이 순서대로 정합니다. Agent 화면의 **Inbound endpoint and ARD listing** 카드나 설정 파일에서 정합니다.
 
   ```json
@@ -1565,7 +1577,7 @@ notes 설정과 평가 설정도 Settings에 있습니다.
 저장은 설정 파일과 같은 검사와 서버 규칙을 지납니다. 예를 들어 운영자의 ARD publisher 도메인 목록과 주소 규칙입니다.
 설정 파일과 이 카드들은 같은 설정을 바꿉니다.
 
-- **Inbound endpoint and ARD listing**(Agent 화면): 켜고 끄기, 공개 listener, A2A, token 없는 요청, server card의 설명과 제목, ARD 등록(publisher 도메인, namespace, agent 이름, 잘 답하는 질문을 한 줄에 하나씩, 쉼표로 나눈 tags)을 정합니다.
+- **Inbound endpoint and ARD listing**(Agent 화면): 켜고 끄기, 공개 listener, A2A, token 없는 요청, JSON으로 쓰는 Agent Card 필드, server card의 설명과 제목, ARD 등록(publisher 도메인, namespace, agent 이름, 잘 답하는 질문을 한 줄에 하나씩, 쉼표로 나눈 tags)을 정합니다.
   Agent Card의 skill도 **Add a skill**, **Edit**, **Remove**로 정합니다. skill 입력란이 열려 있는 동안 Save는 기다립니다.
   양식 위에는 listener마다 endpoint 주소, 항목마다 identifier, 등록한 catalog, catalog가 빼는 이유, 그리고 DNS 글을 보여 줍니다(`bunsind inbound`와 같습니다).
   카드는 설정 파일의 trust manifest를 그대로 둡니다.

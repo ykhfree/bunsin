@@ -1677,6 +1677,21 @@ with `"a2a": true` in `inbound`. The listeners that serve the MCP endpoint then 
 - **Version:** send the header `A2A-Version: 1.0`, or the query parameter `A2A-Version=1.0`.
   Only 1.0 is accepted; a patch number such as `1.0.2` does not count. No version means 0.3
   (A2A §3.6.2), so a call without it gets `-32009`.
+- **Your own card fields.** The server makes the Agent Card from the settings; it is no file.
+  `agent_card` in `inbound` (in the window: "Agent Card fields (JSON)") is a JSON object whose
+  fields replace the card's fields of the same name, for example:
+
+  ```json
+  "agent_card": {"name": "Kim's agent", "documentationUrl": "https://acme.com/kim",
+                 "provider": {"organization": "Acme", "url": "https://acme.com"}}
+  ```
+
+  - A field replaces the whole field of the card: `skills` here replaces every skill.
+  - The server writes `supportedInterfaces`, `securitySchemes`, `securityRequirements`,
+    `capabilities` and `signatures` itself, to match what it does; a save that sets them is refused.
+  - A save is refused if the result is no A2A Agent Card, for example a `name` that is no text, or
+    a card without a skill or a skill without a tag. At most 32 KiB.
+  - Callers may keep a card for up to 5 minutes (`Cache-Control: max-age=300`).
 - **Skills.** `skills` in `inbound` lists the skills of the card, in this order. Set them in the
   **Inbound endpoint and ARD listing** card of the Agent view, or in the settings file:
 
@@ -1824,7 +1839,7 @@ server rules as a settings file, for example the operator's list of ARD publishe
 address rules. The settings file and these cards change the same settings.
 
 - **Inbound endpoint and ARD listing** (Agent view): on or off, the public listener, A2A,
-  requests without a caller token, the
+  requests without a caller token, your own Agent Card fields as JSON, the
   description and title of the server card, and the ARD listing (publisher domain, namespace,
   agent name, the questions it answers well, one per line, and the tags, with commas), and the
   skills of the Agent Card: **Add a skill**, **Edit** and **Remove**. Save waits while the fields

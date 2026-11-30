@@ -35,6 +35,9 @@ const DNS_HELP: &str = "Optional: publish this DNS text in your zone, so that cr
 const SKILLS_HELP: &str = "The Agent Card lists these skills, in this order, so that callers know what to ask for. \
     They only describe the endpoint: every request takes the same path, and every write waits for your \
     approval.";
+const CARD_FIELDS_HELP: &str = "Optional: a JSON object whose fields replace the ones of the Agent Card, for example \
+    {\"name\": \"Kim's agent\", \"provider\": {\"organization\": \"Acme\", \"url\": \"https://acme.com\"}}. \
+    The server writes the address, the security and the capabilities itself.";
 const SECRET_HELP: &str = "The server keeps the signing secret encrypted and never shows it again.";
 
 /// The scope word that the window shows.
@@ -88,6 +91,18 @@ pub struct InboundForm {
     skill_tags: Entity<InputState>,
     /// The examples of the skill, one per line.
     skill_examples: Entity<TextareaState>,
+    /// The owner's fields of the Agent Card, as JSON text. Empty: none.
+    card_fields: Entity<TextareaState>,
+}
+
+/// The owner's card fields of `text`: `Ok(None)` for empty text, an error for text that is no JSON object.
+fn card_fields(text: &str) -> Result<Option<serde_json::Map<String, serde_json::Value>>, &'static str> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_str(text)
+        .map(Some)
+        .map_err(|_| "The Agent Card fields must be one JSON object, such as {\"name\": \"Kim's agent\"}.")
 }
 
 /// The items of a list typed with `separator`, without the space around them and without empty items.
@@ -125,6 +140,7 @@ impl InboundForm {
             skill_description: cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 4)),
             skill_tags: input("At least one, for example jira, tickets", window, cx),
             skill_examples: cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 4)),
+            card_fields: cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8)),
         }
     }
 
@@ -156,6 +172,9 @@ impl InboundForm {
             a2a: self.a2a,
             skills: self.skills.clone(),
             anonymous: self.anonymous,
+            // Text that is no JSON object keeps the stored fields; Save refuses it first.
+            agent_card: card_fields(&self.card_fields.read(cx).value())
+                .unwrap_or_else(|_| base.and_then(|base| base.agent_card.clone())),
         }
     }
 
@@ -224,6 +243,13 @@ impl InboundForm {
         set(&self.tags, &ard.tags.join(", "), window, cx);
         self.skills = config.skills.clone();
         self.close_skill(window, cx);
+        let fields = config
+            .agent_card
+            .as_ref()
+            .map(|fields| serde_json::to_string_pretty(fields).expect("a JSON object"))
+            .unwrap_or_default();
+        self.card_fields
+            .update(cx, |area, cx| area.set_value(fields, window, cx));
     }
 
     fn changed(&self, cx: &App) -> bool {
@@ -319,7 +345,11 @@ impl PublishingForm {
 impl Shell {
     fn save_inbound(&mut self, anyway: bool, cx: &mut Context<Self>) {
         let form = &mut self.publishing.inbound;
-        form.track.message = form.skill_edit.is_some().then_some("Keep the skill or cancel it first");
+        form.track.message = form
+            .skill_edit
+            .is_some()
+            .then_some("Keep the skill or cancel it first")
+            .or_else(|| card_fields(&form.card_fields.read(cx).value()).err());
         if form.track.message.is_some() {
             return;
         }
@@ -758,6 +788,18 @@ impl Shell {
                     ))
             }))
             .child(self.skills_section(cx))
+            .child(labelled_as(
+                "card-fields-help",
+                CARD_FIELDS_HELP,
+                quiet(CARD_FIELDS_HELP, cx),
+            ))
+            .child(field(
+                "Agent Card fields (JSON)",
+                div()
+                    .id("card-fields")
+                    .child(Textarea::new(&form.card_fields).aria_label("Agent Card fields")),
+                cx,
+            ))
             .child(self.save_bar("inbound", &form.track, changed, Self::save_inbound, cx))
             .children(form.track.conflict.then(|| {
                 Self::conflict_warning(

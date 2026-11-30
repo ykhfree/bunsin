@@ -985,6 +985,7 @@ async fn publishing_state(rig: &common::Rig) -> UiState {
             examples: vec!["When does 2.4 ship?".into()],
         }],
         anonymous: false,
+        agent_card: None,
     };
     let update = InboundUpdate {
         inbound,

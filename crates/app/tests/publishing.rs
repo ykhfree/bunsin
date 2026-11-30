@@ -672,3 +672,39 @@ fn the_owner_turns_the_token_check_off_only_for_the_internal_listener(cx: &mut T
         );
     });
 }
+
+#[gpui_kit::test]
+fn the_owner_writes_agent_card_fields_as_json(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let rig = rt.block_on(common::rig());
+    let (window, shell) = open_agent(cx, &rt, &rig);
+    on_screen(cx, window, |window, cx| {
+        assert!(label(window, "card-fields-help").contains("The server writes the address"));
+        window.click("inbound-on", cx);
+        retype(window, cx, "inbound-description", "Questions about deploys.");
+        window.within("card-fields").click("input-state", cx);
+        window.input("name: Kim", cx);
+        window.click("save-inbound", cx);
+    });
+    on_screen(cx, window, |window, cx| {
+        // Text that is no JSON object is not sent.
+        assert!(label(window, "inbound-message").starts_with("The Agent Card fields must be one JSON object"));
+        window.within("card-fields").click("input-state", cx);
+        window.press("cmd-a", cx);
+        window.input(
+            r#"{"name": "Kim's agent", "documentationUrl": "https://acme.com/kim"}"#,
+            cx,
+        );
+        window.click("save-inbound", cx);
+    });
+    wait_for_saves(cx, &shell, 1);
+    let stored = rt.block_on(rig.engine.inbound_settings("kim")).unwrap();
+    let fields = stored.agent_card.unwrap();
+    assert_eq!(fields["name"], "Kim's agent");
+    assert_eq!(fields["documentationUrl"], "https://acme.com/kim");
+    on_screen(cx, window, |window, _| {
+        assert_eq!(label(window, "inbound-result"), "Saved");
+        // The stored fields load back as the same object, so nothing waits to be saved.
+        assert_eq!(label(window, "inbound-changes"), "");
+    });
+}

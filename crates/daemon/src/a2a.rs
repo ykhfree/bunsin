@@ -110,6 +110,17 @@ async fn card_of(state: &Inbound, profile: &str, request: &HeaderMap) -> Respons
         Ok(config) if a2a_served_on(&config, state.listener.reach) => config,
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
+    let endpoint = state.listener.url_of(&inbound_a2a_path(profile));
+    match build_card(&config, profile, endpoint) {
+        Ok(card) => card_response(card.to_string(), "application/json", request),
+        // The settings check makes the same card, so stored settings make one.
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// The Agent Card of a profile whose A2A endpoint is at `endpoint`: the card that the settings make,
+/// with the fields of `inbound.agent_card` in place of the server's. Fails if the result is no Agent Card.
+pub fn build_card(config: &ProfileConfig, profile: &str, endpoint: String) -> Result<Value, String> {
     let inbound = &config.inbound;
     let skills = if inbound.skills.is_empty() {
         vec![built_in_skill(inbound, answers_without_owner(&config.policy))]
@@ -125,10 +136,7 @@ async fn card_of(state: &Inbound, profile: &str, request: &HeaderMap) -> Respons
         name: inbound.title.as_deref().map_or(profile, str::trim).to_owned(),
         description: inbound.description.trim().to_owned(),
         version: env!("CARGO_PKG_VERSION").into(),
-        supported_interfaces: vec![AgentInterface::new(
-            state.listener.url_of(&inbound_a2a_path(profile)),
-            a2a::TRANSPORT_PROTOCOL_JSONRPC,
-        )],
+        supported_interfaces: vec![AgentInterface::new(endpoint, a2a::TRANSPORT_PROTOCOL_JSONRPC)],
         capabilities: AgentCapabilities {
             streaming: Some(false),
             push_notifications: Some(false),
@@ -147,8 +155,22 @@ async fn card_of(state: &Inbound, profile: &str, request: &HeaderMap) -> Respons
             .then(|| vec![HashMap::from([(TOKEN_SCHEME.to_owned(), Vec::new())])]),
         signatures: None,
     };
-    let body = serde_json::to_string(&card).expect("a card is JSON");
-    card_response(body, "application/json", request)
+    let mut card = serde_json::to_value(&card).expect("a card is JSON");
+    let Some(fields) = &inbound.agent_card else {
+        return Ok(card);
+    };
+    let object = card.as_object_mut().expect("a card is a JSON object");
+    for (field, value) in fields {
+        object.insert(field.clone(), value.clone());
+    }
+    // The crate type reads the card back, so a field of the wrong shape is refused.
+    let read = serde_json::from_value::<AgentCard>(card.clone())
+        .map_err(|error| format!("`inbound.agent_card` makes no A2A Agent Card: {error}"))?;
+    // A card needs at least one skill, and a skill at least one tag (A2A §5.7).
+    if read.skills.is_empty() || read.skills.iter().any(|skill| skill.tags.is_empty()) {
+        return Err("`inbound.agent_card` makes no A2A Agent Card: it needs a skill, each with a tag".into());
+    }
+    Ok(card)
 }
 
 /// The skill of a card without skills of the owner: `ask`, with the ARD tags and queries.

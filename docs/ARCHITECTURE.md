@@ -553,7 +553,9 @@
     `SendMessage`도 세는 이유: 같은 `messageId`의 재전송은 `GetTask`처럼 task를 돌려준다. 새 질문은 그 위에 `ask`와 같은 intake 한도를 센다.
     한도 초과는 -32000과 ErrorInfo `RATE_LIMIT_EXCEEDED`이다. `ApiError`는 `Invalid`→-32602, `NotFound`→-32001, `NotAllowed`→-32000, 그 밖→-32603(고정 문구)이다.
   - **Agent Card**(인증 없음, `a2a_served_on`이 아니면 404): `application/json`, CORS `*`, `max-age=300`, `ETag`(server card와 같은 `card_response`).
-    `name`은 title 또는 프로필 ID, `supportedInterfaces`는 JSONRPC 1.0 하나, `capabilities`는 셋 다 false, 보안은 `callerToken`(HTTP Bearer), skill은 `inbound.skills`(소유자가 정한 순서, 10개까지). 없으면 `ask` 하나(tags는 ARD tags 또는 `["questions"]`, examples는 ARD 대표 질문). skill은 설명일 뿐이고 메시지의 처리 경로를 바꾸지 않는다. token과 소유자 이름은 없다.
+    `name`은 title 또는 프로필 ID, `supportedInterfaces`는 JSONRPC 1.0 하나, `capabilities`는 셋 다 false, 보안은 `callerToken`(HTTP Bearer), skill은 `inbound.skills`(소유자가 정한 순서, 10개까지). 없으면 `ask` 하나(tags는 ARD tags 또는 `["questions"]`, examples는 ARD 대표 질문). skill은 설명일 뿐이고 메시지의 처리 경로를 바꾸지 않는다.
+    `inbound.agent_card`(소유자의 JSON 객체)의 필드가 같은 이름의 최상위 필드를 바꾼다(`a2a::build_card`). `CARD_SERVER_FIELDS`(주소, 보안, capabilities, signatures)는 core 검사가 거부하고,
+    합친 결과는 daemon `Backends::validate`가 `a2a::AgentCard`로 읽어 본다(skill 하나 이상, skill마다 tag 하나 이상). token과 소유자 이름은 없다.
   - 적합성: `crates/daemon/tests/a2a.rs`가 §6·§8.5·§9의 JSON 예를 crate 자료형으로 왕복하고, 실제로 내는 Agent Card와 Task를 A2A v1.0.0 JSON schema 사본(`tests/fixtures/a2a-v1.0.0.schema.json`)으로 검사한다.
     이 schema는 A2A 저장소가 커밋하지 않는 비규범 빌드 산출물이고(`specification/json/README.md`), `required`가 없다. 그래서 필수 필드와 빈 배열은 테스트가 따로 본다.
 - **MCP endpoint** `POST /agents/{p}/mcp`(daemon `inbound.rs`): rmcp `StreamableHttpService`, 세션 없음(`NeverSessionManager`, legacy session mode off, JSON 응답).

@@ -1456,3 +1456,56 @@ async fn without_the_token_check_anyone_asks_and_no_client_sees_another_clients_
         "Bearer"
     );
 }
+
+#[tokio::test]
+async fn the_owners_card_fields_replace_the_servers_and_cannot_break_the_card() {
+    let rig = rig().await;
+    let fields = json!({
+        "name": "Kim's release agent",
+        "description": "Release dates and tickets.",
+        "provider": {"organization": "Acme", "url": "https://acme.com"},
+        "documentationUrl": "https://acme.com/agents/kim",
+        "skills": [{"id": "release-date", "name": "Find a release date",
+                    "description": "Looks up a release date.", "tags": ["releases"]}]
+    });
+    rig.change("kim", |config| {
+        config.inbound.agent_card = Some(fields.as_object().unwrap().clone())
+    })
+    .await;
+    let card: Value = reqwest::get(format!("{}/agents/kim/a2a/agent-card.json", rig.internal.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(schema_errors("Agent Card", &card), Vec::<String>::new(), "{card}");
+    for field in ["name", "description", "provider", "documentationUrl", "skills"] {
+        assert_eq!(card[field], fields[field], "{field}");
+    }
+    // The server still writes the address and the security.
+    assert_eq!(card["supportedInterfaces"][0]["url"], "http://127.0.0.1/agents/kim/a2a");
+    assert_eq!(
+        card["securitySchemes"]["callerToken"]["httpAuthSecurityScheme"]["scheme"],
+        "Bearer"
+    );
+
+    // A field that only the server writes is refused on save.
+    let save = |fields: Value| {
+        let engine = rig.engine.clone();
+        async move {
+            let mut config = engine.profile_config("kim").await.unwrap();
+            config.inbound.agent_card = Some(fields.as_object().unwrap().clone());
+            engine.set_profile_config("kim", config).await.unwrap_err().to_string()
+        }
+    };
+    // (The shape check runs in the server's Backends; see `card_fields_must_still_make_an_agent_card`.)
+    assert!(
+        save(json!({"supportedInterfaces": []}))
+            .await
+            .contains("supportedInterfaces")
+    );
+    assert_eq!(
+        rig.engine.profile_config("kim").await.unwrap().inbound.agent_card,
+        Some(fields.as_object().unwrap().clone())
+    );
+}

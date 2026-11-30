@@ -523,6 +523,10 @@ impl Backends for RealBackends {
     /// Refuses settings that this server will not run. Empty `llm` settings are allowed,
     /// because a profile is set up step by step.
     fn validate(&self, profile: &str, config: &ProfileConfig) -> Result<(), String> {
+        // The owner's card fields must still make an Agent Card. The address is a stand-in here.
+        if config.inbound.agent_card.is_some() {
+            crate::a2a::build_card(config, profile, "https://bunsin.invalid/a2a".into())?;
+        }
         if let Some(settings) = &config.coding {
             let coder = self.coder.as_ref().ok_or(
                 "the settings have `coding`, but the server operator did not start the server with --allow-coding",
@@ -622,6 +626,32 @@ mod tests {
         for key in ["", "llm", "LLM-1", "_LLM", "LLM_", "A__B", "PATH/../X", "A B"] {
             assert!(secret_env_name("kim", key).is_err(), "{key:?}");
         }
+    }
+
+    #[test]
+    fn card_fields_must_still_make_an_agent_card() {
+        let b = backends(&[], false);
+        let with = |fields: Value| {
+            let mut config = config(Value::Null, &[]);
+            config.inbound.enabled = true;
+            config.inbound.description = "Questions.".into();
+            config.inbound.agent_card = Some(fields.as_object().unwrap().clone());
+            config
+        };
+        let ok = json!({"name": "Kim's agent", "provider": {"organization": "Acme", "url": "https://acme.com"}});
+        assert_eq!(b.validate("kim", &with(ok)), Ok(()));
+        let tagless = json!({"skills": [{"id": "a", "name": "A", "description": "d", "tags": []}]});
+        for (fields, why) in [
+            (json!({"name": 5}), "no A2A Agent Card"),
+            (json!({"provider": "Acme"}), "no A2A Agent Card"),
+            (json!({"skills": []}), "needs a skill"),
+            (tagless, "needs a skill"),
+        ] {
+            let error = b.validate("kim", &with(fields.clone())).unwrap_err();
+            assert!(error.contains(why), "{fields}: {error}");
+        }
+        // Without card fields nothing is built here.
+        assert_eq!(b.validate("kim", &config(Value::Null, &[])), Ok(()));
     }
 
     #[test]
