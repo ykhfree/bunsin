@@ -25,7 +25,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bunsin_api::http::inbound_a2a_path;
 use bunsin_api::{ApiError, EngineApi, ProfileConfig};
-use bunsin_core::inbound::{CallerRequest, InboundConfig, InboundSkill, RequestStatus};
+use bunsin_core::inbound::{CallerRequest, InboundConfig, InboundSkill, RequestStatus, answers_without_owner};
 use bunsin_core::records::Caller;
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
@@ -39,7 +39,7 @@ const VERSION: &str = "1.0";
 /// A2A §3.2.2 makes any other SendMessage wait for a final state, and the owner may decide days later.
 const BLOCKING_REFUSED: &str = "send configuration.returnImmediately: true and poll GetTask";
 /// The fixed text of a task that waits for the owner.
-const WORKING_TEXT: &str = "The owner of this agent approves every answer. Poll GetTask.";
+const WORKING_TEXT: &str = "The answer comes later. Poll GetTask.";
 const REJECTED_TEXT: &str = "The owner of this agent declined the question.";
 const FAILED_TEXT: &str = "The approved answer or action failed.";
 /// The output modes that a text answer fits.
@@ -112,7 +112,7 @@ async fn card_of(state: &Inbound, profile: &str, request: &HeaderMap) -> Respons
     };
     let inbound = &config.inbound;
     let skills = if inbound.skills.is_empty() {
-        vec![built_in_skill(inbound)]
+        vec![built_in_skill(inbound, answers_without_owner(&config.policy))]
     } else {
         inbound.skills.iter().map(owner_skill).collect()
     };
@@ -152,7 +152,8 @@ async fn card_of(state: &Inbound, profile: &str, request: &HeaderMap) -> Respons
 }
 
 /// The skill of a card without skills of the owner: `ask`, with the ARD tags and queries.
-fn built_in_skill(inbound: &InboundConfig) -> AgentSkill {
+/// `alone`: the owner lets answers go without approval.
+fn built_in_skill(inbound: &InboundConfig, alone: bool) -> AgentSkill {
     let examples = inbound
         .ard
         .as_ref()
@@ -168,9 +169,13 @@ fn built_in_skill(inbound: &InboundConfig) -> AgentSkill {
     AgentSkill {
         id: "ask".into(),
         name: "Ask a question".into(),
-        description: "Ask a question in plain text. The answer comes later as the artifact `answer` of the task. \
-                      The owner approves every answer."
-            .into(),
+        description: if alone {
+            "Ask a question in plain text. The answer comes later as the artifact `answer` of the task."
+        } else {
+            "Ask a question in plain text. The answer comes later as the artifact `answer` of the task. \
+             The owner approves every answer."
+        }
+        .into(),
         tags,
         examples,
         input_modes: None,

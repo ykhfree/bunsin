@@ -199,7 +199,7 @@ async fn an_answer_for_another_event_is_sent_back_for_repair() {
 }
 
 #[tokio::test]
-async fn the_reply_rule_never_lets_an_answer_go_without_the_owner() {
+async fn the_reply_rule_is_a_write_of_its_text_and_answers_alone_only_with_tokens() {
     let rig = inbound_rig().await;
     let with_rule = |rule: ToolRule| {
         let mut config = open(config());
@@ -210,12 +210,20 @@ async fn the_reply_rule_never_lets_an_answer_go_without_the_owner() {
         Err(ApiError::Invalid(text)) => text,
         other => panic!("not refused: {other:?}"),
     };
-    let text = refused(
-        rig.engine
-            .set_profile_config("kim", with_rule(reply_rule(Tier::Autonomous)))
-            .await,
-    );
-    assert!(text.contains("at most to `approve`"), "{text}");
+    // The owner may let answers go without approval.
+    rig.engine
+        .set_profile_config("kim", with_rule(reply_rule(Tier::Autonomous)))
+        .await
+        .unwrap();
+    // Not together with requests without a token: anyone could read through the agent, unreviewed.
+    let mut open_to_anyone = with_rule(reply_rule(Tier::Autonomous));
+    open_to_anyone.inbound.anonymous = true;
+    let text = refused(rig.engine.set_profile_config("kim", open_to_anyone).await);
+    assert!(text.contains("cannot be on together"), "{text}");
+    rig.engine
+        .set_profile_config("kim", with_rule(reply_rule(Tier::Approve)))
+        .await
+        .unwrap();
     for rule in [
         ToolRule::read(),
         ToolRule::write(ToolClass::Write, OutgoingText::None),
@@ -230,26 +238,96 @@ async fn the_reply_rule_never_lets_an_answer_go_without_the_owner() {
         .rules
         .insert("bunsin.inbound/forward".into(), reply_rule(Tier::Approve));
     assert!(refused(rig.engine.set_profile_config("kim", other).await).contains("no built-in tool"));
+    // The Permissions view sets the same rule.
     let mut rules = rig.engine.permissions("kim").await.unwrap().rules;
     rules.insert(REPLY_TOOL.into(), reply_rule(Tier::Autonomous));
     let update = PermissionsUpdate {
         rules,
         expected: Expected::Unchecked,
     };
-    refused(rig.engine.set_permissions("kim", update).await);
+    rig.engine.set_permissions("kim", update).await.unwrap();
+}
 
-    // Settings stored without the check, as from an older server, still wait for the owner.
-    let stored = rig_with(with_rule(reply_rule(Tier::Autonomous))).await;
-    let bot = caller(&stored, "bot");
-    let asked = stored.engine.ask(&bot, "When?").unwrap();
-    stored.llm.reply(&answer("Friday."), 10);
-    stored.engine.drain_intake().await;
-    let (_, state, _) = newest(&stored).await;
-    assert_eq!(state, ApprovalState::Pending);
+/// A rig whose reply rule lets answers go without the owner.
+async fn answering_rig() -> Rig {
+    let mut settings = open(config());
+    settings
+        .policy
+        .rules
+        .insert(REPLY_TOOL.into(), reply_rule(Tier::Autonomous));
+    let rig = rig().await;
+    rig.engine.set_profile_config("kim", settings).await.unwrap();
+    rig
+}
+
+#[tokio::test]
+async fn at_autonomous_the_caller_gets_the_answer_at_once_and_other_writes_still_wait() {
+    let rig = answering_rig().await;
+    let bot = caller(&rig, "bot");
+    let asked = rig.engine.ask(&bot, "When?").unwrap();
+    assert!(!asked.pending_approval);
+    rig.llm.reply(&answer("Friday."), 10);
+    assert!(rig.engine.drain_intake().await.is_empty());
+    // The agent is told that nobody reviews the answer.
+    assert!(all_requests(&rig).contains("without the owner's review"));
+    let state = status(&rig, &bot, &asked.request_id);
+    assert_eq!(state.status, RequestStatus::Answered);
+    let text = state.answer.unwrap();
+    assert!(
+        text.starts_with("Friday.") && text.ends_with("— AI agent (Bunsin) acting for Kim"),
+        "{text}"
+    );
+    let (_, item_state, _) = newest(&rig).await;
+    assert_eq!(item_state, ApprovalState::Executed);
+
+    // A write for a caller still waits, also at `autonomous`.
+    let mut rules = rig.engine.permissions("kim").await.unwrap().rules;
+    rules.get_mut("slack/post").unwrap().tier = Tier::Autonomous;
+    let update = PermissionsUpdate {
+        rules,
+        expected: Expected::Unchecked,
+    };
+    rig.engine.set_permissions("kim", update).await.unwrap();
+    let (request, write) = write_request(&rig, &bot, "all clear").await;
+    assert!(rig.slack.calls().is_empty());
+    // After the owner approves it, the server's "Done." still waits: the owner writes the result.
+    rig.engine.approve("kim", write, None).await.unwrap();
+    let drafted = replies(&rig, &request);
+    assert_eq!((drafted.len(), drafted[0].state), (1, ApprovalState::Pending));
+    // Dismissing it declines the request, and does not hold the agent's own answers.
+    rig.engine.reject("kim", drafted[0].id, "no").await.unwrap();
+    assert_eq!(status(&rig, &bot, &request).status, RequestStatus::Declined);
+    let next = rig.engine.ask(&bot, "Who?").unwrap();
+    rig.llm.reply(&answer("Lee."), 10);
+    rig.engine.drain_intake().await;
+    assert_eq!(status(&rig, &bot, &next.request_id).status, RequestStatus::Answered);
+}
+
+#[tokio::test]
+async fn a_reported_answer_holds_the_reply_tool_and_the_kill_switch_stops_answers() {
+    let rig = answering_rig().await;
+    let bot = caller(&rig, "bot");
+    rig.engine.ask(&bot, "When?").unwrap();
+    rig.llm.reply(&answer("Friday."), 10);
+    rig.engine.drain_intake().await;
+    let (sent, _, _) = newest(&rig).await;
+    // "Report a problem" holds the tool: the next answer waits for the owner.
+    rig.engine.report_autonomous("kim", sent).await.unwrap();
+    let held = rig.engine.ask(&bot, "Who?").unwrap();
+    rig.llm.reply(&answer("Lee."), 10);
+    rig.engine.drain_intake().await;
     assert_eq!(
-        status(&stored, &bot, &asked.request_id).status,
+        status(&rig, &bot, &held.request_id).status,
         RequestStatus::PendingApproval
     );
+    let (_, state, _) = newest(&rig).await;
+    assert_eq!(state, ApprovalState::Pending);
+    rig.engine.clear_autonomy_hold("kim", REPLY_TOOL).await.unwrap();
+    // With the kill switch on, the questions wait and nothing is sent.
+    rig.engine.set_kill_switch("kim", true).await.unwrap();
+    let stopped = rig.engine.ask(&bot, "Where?").unwrap();
+    rig.engine.drain_intake().await;
+    assert_eq!(status(&rig, &bot, &stopped.request_id).status, RequestStatus::Working);
 }
 
 #[tokio::test]

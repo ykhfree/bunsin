@@ -54,11 +54,15 @@ impl Engine {
     pub(crate) fn record_rejection(&self, store: &ProfileStore, item: &InboxItem, tool: &str) -> ApiResult<()> {
         self.record_decision(store, item, tool, DecisionKind::Rejected)?;
         let config = Self::config(store)?;
-        let autonomous = config
-            .policy
-            .rules
-            .get(tool)
-            .is_some_and(|rule| rule.class == ToolClass::Write && rule.tier == Tier::Autonomous);
+        // The answer that the server drafted after a caller's work always waits for the owner. Its
+        // dismissal declines the request; it says nothing about the agent's own answers.
+        let server_made = item.rationale == bunsin_core::inbound::FOLLOW_UP_RATIONALE;
+        let autonomous = !server_made
+            && config
+                .policy
+                .rules
+                .get(tool)
+                .is_some_and(|rule| rule.class == ToolClass::Write && rule.tier == Tier::Autonomous);
         if autonomous {
             self.demote(store, item, tool, "rejected")?;
         }

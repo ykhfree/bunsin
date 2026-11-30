@@ -1323,7 +1323,8 @@ bunsind caller-revoke kim 1                        # 그 token의 다음 요청�
   - 이런 요청은 모두 호출자 하나를 나눠 씁니다. 승인함에는 `anyone (no token)`으로 보입니다. 한도도 함께 씁니다: 모두 합쳐 시간당 질문 20개, 1분에 읽기 120번.
   - 클라이언트는 요청 ID로만 자기 요청을 찾습니다. `ListTasks`는 아무것도 돌려주지 않고, 같은 `messageId`도 새 요청이 됩니다. 두 클라이언트가 같은 ID를 쓸 수 있기 때문입니다.
   - Agent Card는 보안 방식을 싣지 않고, server card는 헤더를 싣지 않습니다.
-  - 모든 답과 쓰기는 여전히 소유자의 승인을 기다리지만, 질문마다 LLM 호출 비용이 듭니다. 리스너에 닿는 모든 사람을 신뢰할 때만 켜십시오.
+  - 모든 답과 쓰기는 여전히 소유자의 승인을 기다립니다. 아래의 "승인 없는 답"은 이 설정과 함께 켤 수 없습니다.
+    질문마다 LLM 호출 비용이 듭니다. 리스너에 닿는 모든 사람을 신뢰할 때만 켜십시오.
   - 제어 API는 언제나 접속 token을 요구합니다. 이 설정과 상관없습니다.
 - 서버는 호출자 token의 해시만 저장합니다. 폐기한 token은 폐기 시각과 함께 목록에 남습니다.
 - 창의 Agent 화면이 호출자 token을 보여 줍니다. 거기서 token을 만들고(창이 한 번만 보여 줍니다), 두 번 눌러 폐기합니다.
@@ -1338,11 +1339,19 @@ bunsind caller-revoke kim 1                        # 그 token의 다음 요청�
 
   endpoint가 켜져 있으면 `description`(1~100자)이 필요합니다.
 - 질문은 서버에서 기다립니다. agent는 질문을 백그라운드에서 처리하고 내장 도구 `bunsin.inbound/reply`로 답합니다.
-  **모든 답은 소유자의 승인을 기다립니다.** 이 도구의 `autonomous` 단계는 서버가 거부합니다.
+  **모든 답은 소유자의 승인을 기다립니다.** 단, `bunsin.inbound/reply`의 규칙을 `autonomous`로 바꾸면 기다리지 않습니다(아래 참고).
   답에는 AI 표시가 붙고, 소유자의 수정은 교정 기록으로 남습니다. 호출자의 질문만 이 도구를 봅니다.
+- **승인 없는 답.** Permissions 화면에서 `bunsin.inbound/reply`를 Autonomous로 바꿉니다
+  (또는 `bunsind rule-set kim bunsin.inbound/reply --class write --tier autonomous --text text`).
+  그러면 호출자가 agent의 답을 바로 받고, task는 `COMPLETED`로 끝납니다.
+  - agent가 도구와 notes로 읽은 내용이 소유자의 검토 없이 호출자에게 갈 수 있습니다. agent에게도 그렇게 알립니다.
+    모든 호출자가 agent가 읽을 수 있는 내용을 알아도 될 때만 켜십시오.
+  - 호출자 요청의 다른 쓰기와 삭제는 여전히 소유자를 기다립니다. 그런 쓰기 뒤에 서버가 만드는 "Done." 답도 기다립니다. 결과는 소유자가 적습니다.
+  - 보낸 답에서 "Report a problem"을 누르면 답 도구가 보류되어, 보류를 풀 때까지 다음 답이 소유자를 기다립니다. 정지 스위치도 답을 멈춥니다.
+  - token 없는 요청(`inbound.anonymous`)과 함께 켤 수 없습니다.
 - **질문은 소유자 없이 아무것도 바꾸지 못합니다.** agent가 질문을 처리하다 다른 쓰기나 삭제를 제안하면,
   규칙이 `autonomous`여도 그 호출은 승인을 기다립니다. 읽기는 규칙대로 실행됩니다.
-  읽은 내용은 소유자가 승인한 답으로만 호출자에게 갑니다.
+  읽은 내용은 소유자가 승인한 답으로만 호출자에게 갑니다. 승인 없는 답을 허락했다면 그 답으로도 갑니다.
 - 프로필마다 한도가 있습니다: 호출자당 시간당 질문 20개, 처리하지 않은 질문 50개, 질문당 4,000자.
   한도는 저장된 질문으로 세므로 재시작해도 초기화되지 않습니다. 질문은 개인정보 필터를 거친 뒤에 저장됩니다.
   정지 스위치가 켜져 있으면 질문은 기다립니다.
@@ -1351,7 +1360,7 @@ bunsind caller-revoke kim 1                        # 그 token의 다음 요청�
 - **endpoint**는 MCP 서버(streamable HTTP, 무상태)이고 주소는 `<리스너 URL>/agents/<프로필>/mcp`입니다. 도구는 둘입니다.
   `ask {question}`은 즉시 `{request_id, pending_approval: true}`를 돌려줍니다.
   `get_request {request_id}`는 `{request_id, status, answer?}`를 돌려줍니다. status는 `working`, `pending_approval`, `answered`, `declined`, `failed`, `canceled`(호출자가 A2A로 취소함) 중 하나입니다.
-  호출자는 소유자의 결정만 봅니다. `declined`는 소유자가 항목을 기각했다는 뜻이고, `failed`는 승인한 답이나 작업이 실패했다는 뜻입니다.
+  호출자는 소유자의 결정과, 소유자가 승인 없이 보내도록 허락한 답만 봅니다. `declined`는 소유자가 항목을 기각했다는 뜻이고, `failed`는 승인한 답이나 작업이 실패했다는 뜻입니다.
   agent가 답하지 않으면 소유자에게 기각할 항목이 생기고, 호출자는 소유자가 결정할 때까지 `pending_approval`을 봅니다.
   그렇지 않으면 질문이 agent의 선택을 읽은 내용에 따르게 만들어, 호출자가 그 내용을 알아낼 수 있기 때문입니다.
   호출자는 `Authorization: Bearer <호출자 token>`을 보냅니다.
@@ -1474,7 +1483,7 @@ endpoint는 A2A v1.0(JSON-RPC binding)도 말할 수 있습니다. 기본은 꺼
 
   | 요청 상태 | task 상태 | task가 담는 것 |
   |---|---|---|
-  | `working`, `pending_approval` | `TASK_STATE_WORKING` | 고정 문구 "The owner of this agent approves every answer. Poll GetTask."와 질문이 도착한 시각 |
+  | `working`, `pending_approval` | `TASK_STATE_WORKING` | 고정 문구 "The answer comes later. Poll GetTask."와 질문이 도착한 시각 |
   | `answered` | `TASK_STATE_COMPLETED` | artifact `answer`: 소유자가 승인한 글(AI 표시와 소유자의 수정 포함) |
   | `declined` | `TASK_STATE_REJECTED` | 고정 문구와 소유자가 결정한 시각 |
   | `failed` | `TASK_STATE_FAILED` | 고정 문구 |

@@ -1517,8 +1517,9 @@ bunsind caller-revoke kim 1                        # the next request with it is
   - A client finds its request only by its request ID: `ListTasks` returns none, and a repeated
     `messageId` makes a new request, because two clients may use the same ID.
   - The Agent Card names no security scheme, and the server card names no header.
-  - Every answer and every write still waits for your approval, but each question costs LLM
-    calls. Turn it on only where you trust everyone who reaches the listener.
+  - Every answer and every write still waits for your approval: answers without approval
+    (below) cannot be on together with this setting. Each question costs LLM calls. Turn it on
+    only where you trust everyone who reaches the listener.
   - The control API always requires an access token. This setting does not change it.
 - The server keeps only the hash of a caller token. A revoked token stays in the list with
   the time of its revocation.
@@ -1536,13 +1537,23 @@ bunsind caller-revoke kim 1                        # the next request with it is
 
   `description` (1 to 100 characters) is required while the endpoint is on.
 - A question waits on the server; the agent handles it in the background and answers with the
-  built-in tool `bunsin.inbound/reply`. **Every answer waits for your approval**, also with the
-  tier `autonomous`, which the server refuses for this tool. The answer gets the AI marker, and
-  your edit is kept as a correction. Only questions from callers see this tool.
+  built-in tool `bunsin.inbound/reply`. **Every answer waits for your approval**, unless you set
+  the rule of `bunsin.inbound/reply` to `autonomous` (see below). The answer gets the AI marker,
+  and your edit is kept as a correction. Only questions from callers see this tool.
+- **Answers without approval.** In the Permissions view, set `bunsin.inbound/reply` to
+  Autonomous (or `bunsind rule-set kim bunsin.inbound/reply --class write --tier autonomous
+  --text text`). The caller then gets the agent's answer at once, and the task ends `COMPLETED`.
+  - What the agent read with its tools, its notes included, can then reach the caller without
+    your review. The agent is told so. Set it only if every caller may know what the agent can read.
+  - Other writes and deletes for a caller still wait for you. The "Done." answer that the server
+    drafts after such a write still waits too: you write the result into it.
+  - "Report a problem" on a sent answer holds the reply tool: the next answers wait for you until
+    you clear the hold. The kill switch stops the answers too.
+  - It cannot be on together with requests without a token (`inbound.anonymous`).
 - **A question never changes anything without you.** If the agent proposes another write or
   delete while it handles a question, the call waits for your approval, also when its rule is
   `autonomous`. Reads run by their rules; what the agent read reaches the caller only in an
-  answer that you approved.
+  answer that you approved, or in an answer at `autonomous` if you allowed those.
 - Limits per profile: 20 questions an hour per caller, 50 open questions, 4,000 characters per
   question. The counts come from the stored questions, so a restart does not reset them. A
   question is stored after the privacy filter. With the kill switch on, questions wait.
@@ -1555,7 +1566,8 @@ bunsind caller-revoke kim 1                        # the next request with it is
   `{request_id, status, answer?}` with the status `working`, `pending_approval`, `answered`,
   `declined`, `failed` or `canceled` (the caller canceled it over A2A). The caller sends
   `Authorization: Bearer <caller token>`.
-  The caller sees only your decisions: `declined` means that you dismissed the item, `failed`
+  The caller sees only your decisions and the answers that you let go without approval: `declined`
+  means that you dismissed the item, `failed`
   that an answer or an action you approved failed. If the agent gives no answer, you get an
   item to dismiss, and the caller sees `pending_approval` until you do. Otherwise a question
   could make the agent's choice depend on what it read, and the caller would learn it.
@@ -1714,7 +1726,7 @@ with `"a2a": true` in `inbound`. The listeners that serve the MCP endpoint then 
 
   | Request status | Task state | The task holds |
   |---|---|---|
-  | `working`, `pending_approval` | `TASK_STATE_WORKING` | the fixed text "The owner of this agent approves every answer. Poll GetTask." and the time the question arrived |
+  | `working`, `pending_approval` | `TASK_STATE_WORKING` | the fixed text "The answer comes later. Poll GetTask." and the time the question arrived |
   | `answered` | `TASK_STATE_COMPLETED` | the artifact `answer`: the text you approved, with the AI marker and your edit |
   | `declined` | `TASK_STATE_REJECTED` | a fixed text and the time of your decision |
   | `failed` | `TASK_STATE_FAILED` | a fixed text |

@@ -22,7 +22,8 @@ use gpui_kit::{
 use std::collections::BTreeMap;
 
 const INBOUND_HELP: &str = "Other people's agents ask your agent questions here, with a caller token \
-    unless you turn the token check off. Every answer waits for your approval. The ARD listing puts the endpoint into the catalog of each listener \
+    unless you turn the token check off. Every answer waits for your approval, unless you set the rule of \
+    bunsin.inbound/reply to Autonomous in Permissions. The ARD listing puts the endpoint into the catalog of each listener \
     that serves it, under a publisher domain that the server operator allows.";
 const REGISTRIES_HELP: &str = "The agent may search these ARD registries for agents and tools. \
     The results are data written by others. The agent cannot call what it finds; you add it first.";
@@ -32,8 +33,8 @@ const WEBHOOKS_HELP: &str = "Slack or Jira Cloud send events to a webhook of a R
 const DNS_HELP: &str = "Optional: publish this DNS text in your zone, so that crawlers find the catalog. \
     A line that starts with ; says why a listener has no record.";
 const SKILLS_HELP: &str = "The Agent Card lists these skills, in this order, so that callers know what to ask for. \
-    They only describe the endpoint: every request takes the same path, and every answer and every write \
-    waits for your approval.";
+    They only describe the endpoint: every request takes the same path, and every write waits for your \
+    approval.";
 const SECRET_HELP: &str = "The server keeps the signing secret encrypted and never shows it again.";
 
 /// The scope word that the window shows.

@@ -2,7 +2,7 @@
 //! needs one or more LLM calls. `drain_intake` hands each stored question to the agent later.
 //!
 //! The answer is a call of the built-in tool `bunsin.inbound/reply`. It waits for the owner like any
-//! write, gets the AI marker and keeps the owner's edit. Running it calls no connector: it marks the
+//! write, unless the owner set its rule to `autonomous`. It gets the AI marker and keeps the owner's edit. Running it calls no connector: it marks the
 //! request as answered, and `get_request` then returns the text.
 //!
 //! The agent may handle a request with another write instead, such as a ticket. When the owner approved it
@@ -15,11 +15,11 @@ use bunsin_core::context::ToolHint;
 use bunsin_core::event::{Channel, InboundEvent};
 use bunsin_core::inbound::{
     ANONYMOUS_CALLER_ID, Asked, CallerRequest, FOLLOW_UP_RATIONALE, FOLLOW_UP_TEXT, INBOUND_SOURCE, MAX_ASKS_PER_HOUR,
-    MAX_OPEN_REQUESTS, MAX_QUESTION_CHARS, REPLY_TEXT, REPLY_TOOL, RequestState, RequestStatus, is_inbound_tool,
-    reply_description, reply_schema, request_status,
+    MAX_OPEN_REQUESTS, MAX_QUESTION_CHARS, REPLY_TEXT, REPLY_TOOL, RequestState, RequestStatus, answers_without_owner,
+    is_inbound_tool, reply_description, reply_schema, request_status,
 };
 use bunsin_core::marker::mark_args;
-use bunsin_core::policy::{Decision, OutgoingText, Tier, ToolClass, ToolRule};
+use bunsin_core::policy::{Decision, OutgoingText, ToolClass, ToolRule};
 use bunsin_core::privacy::RedactionCounts;
 use bunsin_core::proposal::Proposal;
 use bunsin_core::records::{Caller, InboxBody, InboxItem};
@@ -38,7 +38,7 @@ impl Engine {
     pub(crate) fn reply_hint(config: &ProfileConfig, event: &InboundEvent) -> Option<ToolHint> {
         (event.source == INBOUND_SOURCE && config.policy.rules.contains_key(REPLY_TOOL)).then(|| ToolHint {
             tool_id: REPLY_TOOL.to_owned(),
-            description: reply_description(),
+            description: reply_description(answers_without_owner(&config.policy)),
             input_schema: reply_schema(),
         })
     }
@@ -55,8 +55,8 @@ impl Engine {
         }
     }
 
-    /// Refuses inbound settings the card cannot show, and a rule for an inbound tool that is not a
-    /// write of `text` at most at `approve`. An answer always waits for the owner.
+    /// Refuses inbound settings the card cannot show, a rule for an inbound tool that is not a write of
+    /// `text`, and answers without approval to requests without a token.
     pub(crate) fn check_inbound(config: &ProfileConfig) -> ApiResult<()> {
         config.inbound.check().map_err(ApiError::Invalid)?;
         for (tool, rule) in &config.policy.rules {
@@ -71,11 +71,13 @@ impl Engine {
                     "the rule of `{tool}` must have the class `write` and the outgoing text {{\"arg\": \"{REPLY_TEXT}\"}}"
                 )));
             }
-            if rule.tier == Tier::Autonomous {
-                return Err(ApiError::Invalid(format!(
-                    "the rule of `{tool}` goes at most to `approve`: the owner approves every answer"
-                )));
-            }
+        }
+        // Together they would let anyone who reaches the listener read through the agent, unreviewed.
+        if config.inbound.anonymous && answers_without_owner(&config.policy) {
+            return Err(ApiError::Invalid(format!(
+                "`inbound.anonymous` and the rule of `{REPLY_TOOL}` at `autonomous` cannot be on together: \
+                 an answer to a request without a token must wait for the owner"
+            )));
         }
         Ok(())
     }
@@ -96,9 +98,10 @@ impl Engine {
     /// Stores a caller's question as an event for the agent and returns its request ID at once.
     pub fn ask(&self, caller: &Caller, question: &str) -> ApiResult<Asked> {
         let stored = self.store_question(caller, question, IntakeMessage::default(), "mcp")?;
+        let config = Self::config(&*self.store(&caller.profile)?)?;
         Ok(Asked {
             request_id: stored.request_id,
-            pending_approval: true,
+            pending_approval: !answers_without_owner(&config.policy),
         })
     }
 
@@ -413,7 +416,7 @@ impl Engine {
             tool: REPLY_TOOL.to_owned(),
             args,
         };
-        // It waits for the owner even if the rule said more: an answer always does (ARCHITECTURE 7).
+        // It waits for the owner even at `autonomous`: the owner writes the result into it.
         let reply = store
             .add_inbox_item(key, &body, FOLLOW_UP_RATIONALE, &[], ApprovalState::Pending, self.now())
             .map_err(store_error)?;

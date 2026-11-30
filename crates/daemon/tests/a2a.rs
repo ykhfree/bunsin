@@ -539,7 +539,7 @@ async fn the_task_shows_only_the_owners_decisions() {
     assert_eq!(before["status"]["state"], "TASK_STATE_WORKING");
     assert_eq!(
         before["status"]["message"]["parts"][0]["text"],
-        "The owner of this agent approves every answer. Poll GetTask."
+        "The answer comes later. Poll GetTask."
     );
     assert_eq!(before["status"]["timestamp"], at(0));
     assert!(before.get("artifacts").is_none());

@@ -1,7 +1,8 @@
 //! The inbound endpoint: other people's agents ask the agent a question, and its answer waits for the owner.
 //!
 //! A question becomes an event from the source `bunsin.inbound`. The agent answers with the built-in
-//! tool `bunsin.inbound/reply`. The owner approves every answer: the policy never runs it alone.
+//! tool `bunsin.inbound/reply`. The owner approves every answer, unless the owner set the rule of the
+//! reply tool to `autonomous` (`answers_without_owner`). Other writes for a caller always wait.
 
 use crate::approval::ApprovalState;
 use crate::records::{Caller, InboxBody, InboxItem};
@@ -392,12 +393,22 @@ impl InboundConfig {
     }
 }
 
-/// What the agent sees of the reply tool.
-pub fn reply_description() -> String {
-    format!(
-        "Answer the caller of this inbound request. Use it only for an event from `{INBOUND_SOURCE}`. \
-         The owner approves every answer before the caller gets it."
-    )
+/// True if the owner lets answers go to callers without approval: the reply rule is at `autonomous`.
+pub fn answers_without_owner(policy: &crate::policy::Policy) -> bool {
+    policy
+        .rules
+        .get(REPLY_TOOL)
+        .is_some_and(|rule| rule.tier == crate::policy::Tier::Autonomous)
+}
+
+/// What the agent sees of the reply tool. `alone`: the answer goes to the caller without the owner.
+pub fn reply_description(alone: bool) -> String {
+    let who = if alone {
+        "The caller gets the answer at once, without the owner's review: answer only with what the caller may know."
+    } else {
+        "The owner approves every answer before the caller gets it."
+    };
+    format!("Answer the caller of this inbound request. Use it only for an event from `{INBOUND_SOURCE}`. {who}")
 }
 
 pub fn reply_schema() -> Value {
@@ -414,7 +425,7 @@ pub fn reply_schema() -> Value {
 pub struct Asked {
     /// `req_` and 32 hex digits.
     pub request_id: String,
-    /// Always true: the owner approves every answer.
+    /// True if the answer waits for the owner; false if the owner lets answers go without approval.
     pub pending_approval: bool,
 }
 

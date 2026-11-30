@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 const HELP: &str = "A caller token lets one outside caller ask your agent through its inbound endpoint. \
-    It opens nothing else. Every answer waits for your approval in the inbox.";
+    It opens nothing else. Every answer waits for your approval in the inbox, unless the reply rule is Autonomous.";
 const SHOWN_ONCE: &str = "Copy this token now. The server keeps only its hash and cannot show it again.";
 
 pub struct CallersForm {

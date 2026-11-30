@@ -484,6 +484,10 @@
   - 호출자는 소유자의 결정만 본다. agent의 선택(무시, 거부된 호출, 기록만, 포기)은 `pending_approval`로 보인다.
     질문이 그 선택을 agent가 읽은 내용에 따르게 만들면, 호출자가 승인 없이 1비트씩 알아내기 때문이다.
   - 그래서 agent가 답하지 않은 질문(ignored, denied, recorded)에는 넘김 항목이 생긴다. 소유자가 기각하면 `declined`가 된다.
+  - **승인 없는 답**: 소유자가 `bunsin.inbound/reply` 규칙을 `autonomous`로 두면(`inbound::answers_without_owner`) 정책이 `Execute`를 낸다.
+    보류(hold)와 정지 스위치는 다른 autonomous 쓰기처럼 막는다. `handle_tool_call`의 호출자 상한은 답 도구만 빼고, 다른 쓰기는 계속 승인을 기다린다.
+    답 도구 설명은 agent에게 검토가 없다고 알린다. `check_inbound`는 `inbound.anonymous`와 함께 켜는 것을 거부한다.
+    서버가 만든 "Done." 답은 언제나 pending이고, 그 기각은 보류를 만들지 않는다(rationale로 구별). `WORKING_TEXT`는 중립 문구이다.
   - **token 없는 요청**(`inbound.anonymous`, 기본 false, `scope: internal`일 때만): `admit`이 설정을 먼저 읽고, 켜져 있으면 `Authorization`을 읽지 않고
     예약 호출자 `anonymous_caller`(ID 0, 이름 `anyone (no token)`)를 넣는다. 토큰 ID는 1부터라 겹치지 않는다. 한도(시간당 20, 분당 읽기 120)는 이 호출자 하나로 센다.
     클라이언트끼리 서로의 요청을 보지 못하게 `messageId`를 저장하지 않고(중복 처리 없음), `ListTasks`와 요청 목록은 비운다. 요청 ID(128비트)만이 열쇠다.
@@ -496,8 +500,8 @@
   `get_request`는 `(channel, request ID, caller_id)`로 찾는다. 다른 호출자의 ID와 없는 ID는 같은 오류이다.
 - **답 도구 `bunsin.inbound/reply {text}`**
   - source가 `bunsin.inbound`인 이벤트에만 보인다. 다른 이벤트의 제안은 수리 요청으로 돌린다.
-  - 언제나 승인: `Policy::decide`가 이 도구의 `autonomous`를 `NeedsApproval`로 낮추고(coding 도구와 같다), `check_config`가 `autonomous` 규칙의 저장을 거부한다.
-    이유: 자율 답은 호출자 token을 읽기 도구 전체에 대한 질의 창구로 만든다. 7절 "승인함을 우회하지 않는다"를 지킨다.
+  - 기본은 승인: 새 규칙은 `approve`이다. 2026-11-30부터 소유자가 `autonomous`로 바꾸면 답이 승인 없이 간다(아래 "승인 없는 답").
+    그때 호출자 token은 읽기 도구 전체에 대한 질의 창구가 된다. 그래서 소유자가 직접 고를 때만 켜지고, token 없는 요청과는 함께 켤 수 없다.
   - 규칙은 class `write`, outgoing text `{arg: "text"}`여야 한다. 다른 `bunsin.inbound/*` 도구는 없다.
   - `decide`는 이 도구에 pin 검사를 하지 않는다(명세가 코드에 있다). `execute`는 connector를 부르지 않는다. intake 행이 있는지 보고 항목을 `executed`로 옮긴다(감사 `inbound_answered`).
     행이 취소되었으면 항목을 `failed`로 옮기고 감사 `inbound_reply_canceled`를 남기며, 답을 보내지 않는다. 취소는 `approved`·`executing` 항목을 옮기지 못하기 때문이다.
@@ -536,7 +540,7 @@
     `messageId`(필수)와 `contextId`(선택)는 1~128자의 보이는 ASCII이고, 아니면 -32602이다. `contextId`는 저장한다. 없으면 context는 request ID이다. 같은 context의 앞 질문은 agent에게 주지 않는다(§3.4.1의 SHOULD를 따르지 않는다).
     나머지는 `ask`와 같다(engine `send_message`): 필터, 한도, intake 깨우기, 감사 `inbound_asked`(`protocol: "a2a"`, MCP는 `"mcp"`). 같은 호출자의 같은 `messageId`는 처음 task를 돌려주고 한도를 다시 세지 않는다(§3.3.1).
   - **Task**는 `request_status`의 출력(core `CallerRequest`)만으로 만든다. `working`과 `pending_approval`은 `TASK_STATE_WORKING`과 고정 문구
-    "The owner of this agent approves every answer. Poll GetTask."이고, `answered`는 `COMPLETED`와 artifact `answer`, `declined`는 `REJECTED`, `failed`는 `FAILED`(둘 다 고정 문구), `canceled`는 `CANCELED`이다.
+    "The answer comes later. Poll GetTask."이고, `answered`는 `COMPLETED`와 artifact `answer`, `declined`는 `REJECTED`, `failed`는 `FAILED`(둘 다 고정 문구), `canceled`는 `CANCELED`이다.
     `INPUT_REQUIRED`와 `AUTH_REQUIRED`는 쓰지 않는다: 두 상태는 클라이언트에게 행동을 넘기지만(§4.1.3, §7.6), 소유자 승인은 agent 안의 일이다.
     `history`는 돌려주지 않는다(저장된 질문은 필터를 거친 글이라 소유자의 필터를 드러낸다). agent가 쓴 글과 agent가 끝낸 시각은 어디에도 없다. 상태 시각은 요청 상태의 결정 시각, 없으면 도착 시각이다.
   - **ListTasks**: 이 호출자의 task만(MCP로 물은 것 포함, 최근 500개), 상태 시각 내림차순(같으면 request ID). `pageSize` 1~100(기본 50, 밖이면 -32602).

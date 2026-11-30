@@ -148,10 +148,10 @@ impl Policy {
             (Tier::Observe, _) => Decision::RecordOnly,
             (Tier::Draft, _) => Decision::DraftOnly,
             (Tier::Approve, _) => Decision::NeedsApproval,
-            // A delete is never autonomous, and neither is a coding job or an answer to an inbound caller.
+            // A delete is never autonomous, and neither is a coding job. An answer to an inbound caller
+            // is autonomous only if the owner set its rule so (`inbound::answers_without_owner`).
             (Tier::Autonomous, ToolClass::Delete) => Decision::NeedsApproval,
             (Tier::Autonomous, _) if crate::coding::is_coding_tool(tool_id) => Decision::NeedsApproval,
-            (Tier::Autonomous, _) if crate::inbound::is_inbound_tool(tool_id) => Decision::NeedsApproval,
             (Tier::Autonomous, _) if held => Decision::NeedsApproval,
             (Tier::Autonomous, _) => Decision::Execute,
         }
@@ -261,12 +261,20 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_to_an_inbound_caller_always_asks_the_owner() {
+    fn an_answer_to_an_inbound_caller_runs_alone_only_at_autonomous_and_not_while_held() {
         let p = policy(&[("bunsin.inbound/reply", ToolClass::Write, Tier::Autonomous)]);
+        assert_eq!(p.decide("bunsin.inbound/reply", true, false, false), Decision::Execute);
+        // A held reply tool asks again, as any autonomous write does.
+        assert_eq!(
+            p.decide("bunsin.inbound/reply", true, false, true),
+            Decision::NeedsApproval
+        );
+        let p = policy(&[("bunsin.inbound/reply", ToolClass::Write, Tier::Approve)]);
         assert_eq!(
             p.decide("bunsin.inbound/reply", true, false, false),
             Decision::NeedsApproval
         );
+        let p = policy(&[("bunsin.inbound/reply", ToolClass::Write, Tier::Autonomous)]);
         assert_eq!(
             p.decide("bunsin.inbound/reply", true, true, false),
             Decision::Deny(DenyReason::KillSwitch)
