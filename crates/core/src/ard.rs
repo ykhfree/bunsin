@@ -210,6 +210,7 @@ fn page_token_property() -> Value {
 fn search_spec(registries: &[ArdRegistry]) -> ToolSpec {
     let (registry, default) = registry_property(registries);
     ToolSpec {
+        read_only: false,
         name: ARD_SEARCH.to_owned(),
         description: format!(
             "Search the owner's ARD registries for agents and tools that can help. It reads only. \
@@ -233,6 +234,7 @@ fn search_spec(registries: &[ArdRegistry]) -> ToolSpec {
 fn explore_spec(registries: &[ArdRegistry]) -> ToolSpec {
     let (registry, default) = registry_property(registries);
     ToolSpec {
+        read_only: false,
         name: ARD_EXPLORE.to_owned(),
         description: format!(
             "Count the entries of an ARD registry by the values of some terms, such as which types or \
@@ -273,6 +275,7 @@ fn list_spec(registries: &[ArdRegistry]) -> ToolSpec {
     };
     let time = json!({"type": "string", "description": "An RFC 3339 time, such as 2026-01-31T00:00:00Z."});
     ToolSpec {
+        read_only: false,
         name: ARD_LIST.to_owned(),
         description: format!(
             "List the entries of an ARD registry in a fixed order, without a relevance ranking. \
@@ -298,6 +301,7 @@ fn list_spec(registries: &[ArdRegistry]) -> ToolSpec {
 fn resolve_spec(domains: &[ArdDomain]) -> ToolSpec {
     let names: Vec<&str> = domains.iter().map(ArdDomain::domain).collect();
     ToolSpec {
+        read_only: false,
         name: ARD_RESOLVE.to_owned(),
         description: "Read the ARD entries that a domain of the owner's list publishes: the agents and \
              tools of that organization. Only entries whose identifier names the domain are given. \

@@ -18,10 +18,10 @@ use bunsin_api::http::{
 };
 use bunsin_api::{
     AdoptPrinciple, ApiConnectorUpdate, ApiError, ArdRegistriesUpdate, Autonomy, AutonomyThresholdsUpdate,
-    CommandConnectorUpdate, Connections, ConnectorUpdate, EngineApi, EvalReport, EvalSettingsUpdate, InboundStatus,
-    InboundUpdate, LlmTest, LlmUpdate, NewCallerToken, NotesSettingsUpdate, OAuthStarted, Outcome, Permissions,
-    PermissionsUpdate, PollPreview, PollsUpdate, PreloadNotes, PrinciplesUpdate, PrivacyUpdate, ProfileConfig,
-    ProfileSnapshot, ReplayCase, ReplayResult, ToolsReport, WebhooksUpdate, WikiPageUpdate,
+    CommandConnectorUpdate, Connections, ConnectorEnabled, ConnectorUpdate, EngineApi, EvalReport, EvalSettingsUpdate,
+    InboundStatus, InboundUpdate, LlmTest, LlmUpdate, NewCallerToken, NotesSettingsUpdate, OAuthStarted, Outcome,
+    Permissions, PermissionsUpdate, PollPreview, PollsUpdate, PreloadNotes, PrinciplesUpdate, PrivacyUpdate,
+    ProfileConfig, ProfileSnapshot, ReplayCase, ReplayResult, ToolsReport, WebhooksUpdate, WikiPageUpdate,
 };
 use bunsin_core::ard::ArdRegistry;
 use bunsin_core::autonomy::AutonomyThresholds;
@@ -205,6 +205,16 @@ async fn approve_tools(
 ) -> Reply<()> {
     authorize(&engine, &headers, &profile)?;
     Ok(Json(engine.approve_tools(&profile, &connector, body.shown).await?))
+}
+
+async fn enable_connector(
+    State(engine): State<Arc<Engine>>,
+    headers: HeaderMap,
+    Path((profile, connector)): Path<(String, String)>,
+    Json(body): Json<ApproveToolsBody>,
+) -> Reply<ConnectorEnabled> {
+    authorize(&engine, &headers, &profile)?;
+    Ok(Json(engine.enable_connector(&profile, &connector, body.shown).await?))
 }
 
 async fn get_permissions(
@@ -806,6 +816,7 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route(&profile("replay"), post(replay))
         .route(&profile("connectors/{connector}/tools"), get(connector_tools))
         .route(&profile("connectors/{connector}/tools/approve"), post(approve_tools))
+        .route(&profile("connectors/{connector}/enable"), post(enable_connector))
         .route(
             &profile("connectors/{connector}/oauth/start"),
             post(start_connector_oauth),

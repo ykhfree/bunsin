@@ -20,6 +20,7 @@ const READ: &str = "Read: the agent calls it without asking, also while all chan
 
 fn spec(name: &str, description: &str, properties: serde_json::Value) -> ToolSpec {
     ToolSpec {
+        read_only: false,
         name: name.into(),
         description: description.into(),
         input_schema: json!({"type": "object", "properties": properties}),

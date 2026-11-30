@@ -114,6 +114,7 @@ fn add_profile(data_dir: &Path, id: &str, owner: &str) -> String {
 
 fn spec(name: &str) -> ToolSpec {
     ToolSpec {
+        read_only: false,
         name: name.into(),
         description: format!("The {name} tool"),
         input_schema: json!({"type": "object", "properties": {"text": {"type": "string"}}}),

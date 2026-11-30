@@ -214,6 +214,11 @@
     읽은 뒤에 표가 바뀌었으면 충돌(412)이고, 화면은 초안을 지키고 "서버 것 불러오기"와 "그래도 저장"을 보여 준다.
   - 감사 로그 `permissions_changed`가 바뀐 도구마다 이전 규칙과 새 규칙을 남긴다.
   - 화면은 도구의 이름이나 설명으로 class를 미리 고르지 않는다. 설명은 MCP 서버가 준 데이터이다.
+  - 예외 하나: Settings에서 Check 뒤의 **Let the agent read with it**(`enable_connector`, `POST .../connectors/{c}/enable`).
+    보인 목록을 `approve_tools`처럼 승인하고(`shown` 지문 비교), MCP `readOnlyHint: true`인 도구 중 규칙이 없는 것에만 `ToolRule::read()`를 준다.
+    규칙 추가는 `replace_permissions`(Expected 비교, `permissions_changed` 감사)를 지난다. 있는 규칙은 바꾸지 않고, 표시 없는 도구는 끈 채로 둔다.
+    표시는 `ToolSpec.read_only`에 남지만 pin 지문에는 들어가지 않는다. 그래서 전에 승인한 목록이 그대로 유효하다.
+    REST API 커넥터는 코드의 `READ_ONLY_TOOLS`(search·get 6개)로 표시한다.
   - write/delete 규칙은 소유자가 글 인자를 고르거나 "글을 보내지 않음"을 고르기 전에는 저장되지 않는다.
     AI 표시 없는 쓰기가 기본값으로 생기지 않게 하기 위해서이다.
   - class를 바꾸면 단계는 `approve`로 돌아간다. delete에는 `autonomous` 버튼이 없다(저장된 규칙에 있으면 보여 준다).

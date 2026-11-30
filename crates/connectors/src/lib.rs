@@ -164,6 +164,8 @@ impl McpConnector {
         Ok(tools
             .into_iter()
             .map(|t| ToolSpec {
+                // Missing annotations mean "not read-only", as in the MCP specification.
+                read_only: t.annotations.as_ref().and_then(|a| a.read_only_hint).unwrap_or(false),
                 name: t.name.into_owned(),
                 description: t.description.map(|d| d.into_owned()).unwrap_or_default(),
                 input_schema: Value::Object((*t.input_schema).clone()),

@@ -2,7 +2,7 @@
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, JsonObject, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
@@ -48,9 +48,17 @@ pub fn echo_schema() -> JsonObject {
 pub fn tools() -> Vec<Tool> {
     let empty = || object(json!({"type": "object"}));
     vec![
-        Tool::new("echo", "Returns the arguments as structured content", echo_schema()),
+        // `echo` says it changes nothing. `fail` says it may, and the others say neither.
+        Tool::new("echo", "Returns the arguments as structured content", echo_schema())
+            .with_annotations(ToolAnnotations::from_raw(None, Some(true), None, None, None)),
         Tool::new_with_raw("plain", None, empty()),
-        Tool::new("fail", "Always returns a tool error result", empty()),
+        Tool::new("fail", "Always returns a tool error result", empty()).with_annotations(ToolAnnotations::from_raw(
+            None,
+            Some(false),
+            Some(true),
+            None,
+            None,
+        )),
         Tool::new("reject", "Always answers with a JSON-RPC error", empty()),
         Tool::new("whoami", "Returns the process arguments and BUNSIN_TEST_VALUE", empty()),
     ]

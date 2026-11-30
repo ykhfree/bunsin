@@ -837,6 +837,15 @@ bunsind dismiss-principle kim 6
 write 또는 delete 규칙은 글이 든 인자를 고르거나 "글을 보내지 않음"을 고르기 전에는 저장되지 않습니다.
 Save는 표 전체를 보내고, 화면은 저장 전에 바뀌는 규칙을 하나씩 보여 줍니다.
 
+**읽는 도구는 한 번에 켜기.** Settings 화면에서 커넥터의 **Check**를 누른 뒤 **Let the agent read with it**을 누릅니다.
+창은 화면에 보인 목록을 "Approve these tools"처럼 승인하고, MCP 서버가 읽기 전용(`readOnlyHint: true`)으로 표시했고 아직 규칙이 없는 도구마다 `read` 규칙을 줍니다.
+그러면 agent가 그 도구로 바로 검색하고 읽을 수 있습니다. 호출자의 요청에서도 그렇습니다.
+
+- 표시는 MCP 서버 자신의 주장입니다. 버튼 위의 줄이 표시된 도구를 보여 주므로 먼저 확인하십시오. 표시가 없는 도구는 꺼진 채로 둡니다.
+- 이미 있는 규칙은 그대로 둡니다. 소유자가 바꾼 규칙도 그렇습니다. 표시가 없는 도구는 꺼진 채로 남습니다. Permissions 화면에서 글의 자리와 함께 규칙을 주십시오.
+- 내장 REST API 커넥터는 검색과 조회 도구를 읽기 전용으로 표시합니다: Slack `search_messages`, `get_thread`, Jira `search_issues`, `get_issue`, Confluence `search_pages`, `get_page`.
+- 서버가 화면에 보인 것과 다른 목록을 내놓으면 아무것도 승인하지 않고 규칙도 더하지 않습니다. 다시 Check 하십시오.
+
 ![창의 Permissions 화면](docs/screens/permissions-light.png)
 
 - 버튼은 도구 입력의 최상위에 있는 글 인자만 보여 줍니다. 인자를 누르면 그 인자가 더해지거나 빠집니다. 그래서 여러 인자를 고를 수 있습니다.
@@ -917,8 +926,8 @@ bunsind rule-remove kim slack/search
 }
 ```
 
-- **`approved_tools`** 에는 각 도구가 MCP 서버가 알려 주는 그대로 들어갑니다: 이름, 설명, 입력 스키마.
-  직접 입력하지 않습니다. `bunsind tools kim slack`은 커넥터 `slack`의 도구를 보여 주고 각각을
+- **`approved_tools`** 에는 각 도구가 MCP 서버가 알려 주는 그대로 들어갑니다: 이름, 설명, 입력 스키마, 그리고 서버가 읽기 전용으로 표시했으면 `"read_only": true`.
+  직접 입력하지 않습니다. 이 표시는 아래의 비교에 들어가지 않습니다. `bunsind tools kim slack`은 커넥터 `slack`의 도구를 보여 주고 각각을
   `new`, `changed`, `approved`, `gone`으로 표시합니다. `bunsind tools kim slack --approve`는 화면에 보인 목록을 그대로 승인합니다.
   서버는 호출할 때마다 승인된 목록을 현재 목록과 비교합니다. 도구가 바뀌었거나 없어졌으면,
   목록을 다시 승인할 때까지 호출을 거부합니다.

@@ -60,6 +60,7 @@ pub struct FakeConnector {
 
 pub fn tool(name: &str, description: &str) -> ToolSpec {
     ToolSpec {
+        read_only: false,
         name: name.to_owned(),
         description: description.to_owned(),
         input_schema: json!({"type": "object"}),

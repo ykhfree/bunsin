@@ -34,10 +34,11 @@ pub use webhooks::WebhookTarget;
 
 use bunsin_api::{
     AdoptPrinciple, ApiConnectorUpdate, ApiError, ApiResult, ArdRegistriesUpdate, Autonomy, AutonomyThresholdsUpdate,
-    CommandConnectorUpdate, Connections, ConnectorUpdate, Edit, EngineApi, EvalReport, EvalSettingsUpdate, Expected,
-    InboundStatus, InboundUpdate, LlmTest, LlmUpdate, NewCallerToken, NotesSettingsUpdate, OAuthStarted, Outcome,
-    Permissions, PermissionsUpdate, PollPreview, PollsUpdate, PreloadNotes, PrinciplesUpdate, PrivacyUpdate,
-    ProfileConfig, ProfileSnapshot, ReplayCase, ReplayResult, Resolution, ToolsReport, WebhooksUpdate, WikiPageUpdate,
+    CommandConnectorUpdate, Connections, ConnectorEnabled, ConnectorUpdate, Edit, EngineApi, EvalReport,
+    EvalSettingsUpdate, Expected, InboundStatus, InboundUpdate, LlmTest, LlmUpdate, NewCallerToken,
+    NotesSettingsUpdate, OAuthStarted, Outcome, Permissions, PermissionsUpdate, PollPreview, PollsUpdate, PreloadNotes,
+    PrinciplesUpdate, PrivacyUpdate, ProfileConfig, ProfileSnapshot, ReplayCase, ReplayResult, Resolution, ToolsReport,
+    WebhooksUpdate, WikiPageUpdate,
 };
 use bunsin_core::approval::ApprovalState;
 use bunsin_core::ard::{ARD_CONNECTOR, ArdRegistry};
@@ -51,7 +52,7 @@ use bunsin_core::inbound::InboundConfig;
 use bunsin_core::lint::LintFinding;
 use bunsin_core::llm::{CompletionRequest, Message, Role, StopReason};
 use bunsin_core::marker::mark_args;
-use bunsin_core::policy::{Decision, ToolClass};
+use bunsin_core::policy::{Decision, ToolClass, ToolRule};
 use bunsin_core::poll::PollConfig;
 use bunsin_core::ports::{BoxFuture, Coder, Connector, ConnectorError, LlmClient};
 use bunsin_core::privacy::{PLACEHOLDER_PREFIX, PrivacyConfig, RedactionCounts, Redactor};
@@ -1292,6 +1293,49 @@ impl Engine {
         )
     }
 
+    /// Approves the shown tool list, then gives a read rule to each read-only tool without a rule.
+    /// The second step goes through `replace_permissions`, so it has its checks and its audit entry.
+    async fn enable_shown_connector(
+        &self,
+        profile: &str,
+        connector: &str,
+        shown: PinSet,
+    ) -> ApiResult<ConnectorEnabled> {
+        self.approve_shown_tools(profile, connector, shown).await?;
+        let store = self.store(profile)?;
+        let config = Self::config(&store)?;
+        let approved = config.approved_tools.get(connector).cloned().unwrap_or_default();
+        let before = config.policy.rules;
+        let mut rules = before.clone();
+        let (mut read, mut kept, mut off) = (Vec::new(), Vec::new(), Vec::new());
+        for spec in &approved {
+            let id = format!("{connector}/{}", spec.name);
+            if rules.contains_key(&id) {
+                kept.push(id);
+            } else if spec.read_only {
+                rules.insert(id.clone(), ToolRule::read());
+                read.push(id);
+            } else {
+                off.push(id);
+            }
+        }
+        if !read.is_empty() {
+            let update = PermissionsUpdate {
+                rules,
+                expected: Expected::Value(before),
+            };
+            self.replace_permissions(profile, update)?;
+        }
+        let detail = json!({"connector": connector, "tools": approved.len(), "read": read});
+        self.audit(&store, "connector_enabled", None, detail)?;
+        Ok(ConnectorEnabled {
+            approved: approved.len(),
+            read,
+            kept,
+            off,
+        })
+    }
+
     /// Replaces the permission table. The audit entry names each tool whose rule changed,
     /// with the rule before and after, so a change of what the agent may do can be traced.
     fn replace_permissions(&self, profile: &str, update: PermissionsUpdate) -> ApiResult<()> {
@@ -1420,6 +1464,15 @@ impl EngineApi for Engine {
         shown: PinSet,
     ) -> BoxFuture<'a, ApiResult<()>> {
         Box::pin(self.approve_shown_tools(profile, connector, shown))
+    }
+
+    fn enable_connector<'a>(
+        &'a self,
+        profile: &'a str,
+        connector: &'a str,
+        shown: PinSet,
+    ) -> BoxFuture<'a, ApiResult<ConnectorEnabled>> {
+        Box::pin(self.enable_shown_connector(profile, connector, shown))
     }
 
     fn permissions<'a>(&'a self, profile: &'a str) -> BoxFuture<'a, ApiResult<Permissions>> {

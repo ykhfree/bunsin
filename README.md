@@ -947,6 +947,22 @@ Nothing is chosen for you from a tool's name or description. A write or delete r
 cannot be saved until you say where its text is, or that it sends none.
 Save sends the whole table, and the view lists each change before you save.
 
+**One click for the tools that read.** In the Settings view, **Check** a connector, then press
+**Let the agent read with it**. The window approves the list on screen, like "Approve these
+tools", and gives a `read` rule to each tool that the MCP server marks read-only
+(`readOnlyHint: true`) and that has no rule yet. The agent can then search and read with
+those tools at once, also for a caller's request.
+
+- The mark is the MCP server's own claim. The line above the button names the tools it marks,
+  so you can check them first. Without the mark a tool stays off.
+- Rules that exist stay as they are, also a rule that you changed. Tools without the mark stay
+  off: give them a rule in the Permissions view, with the place of their text.
+- The built-in REST API connectors mark their search and get tools read-only: Slack
+  `search_messages` and `get_thread`, Jira `search_issues` and `get_issue`, Confluence
+  `search_pages` and `get_page`.
+- If the server lists other tools than the ones on screen, nothing is approved and no rule is
+  added. Check again.
+
 ![The permissions view of the window](docs/screens/permissions-light.png)
 
 - The buttons offer the text arguments at the top of a tool's input. If the text is
@@ -1032,7 +1048,8 @@ The same rules as a settings file:
 ```
 
 - **`approved_tools`** holds each tool exactly as the MCP server lists it: name,
-  description and input schema. You do not type it. `bunsind tools kim slack` shows the
+  description and input schema, and `"read_only": true` if the server marks it read-only.
+  You do not type it. The mark is not part of the comparison below. `bunsind tools kim slack` shows the
   tools of connector `slack` and marks each as `new`, `changed`, `approved` or `gone`;
   `bunsind tools kim slack --approve` approves exactly the list it showed. Before every
   call the server compares the approved list with the live one. If a tool was changed or

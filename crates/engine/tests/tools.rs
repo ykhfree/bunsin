@@ -124,3 +124,84 @@ async fn approving_a_tool_does_not_let_the_agent_use_it_without_a_rule() {
     // The tool is not offered to the LLM either.
     assert!(!rig.llm.requests()[0].messages[0].content.contains("delete_channel"));
 }
+
+fn read_only(name: &str, description: &str) -> bunsin_core::tool::ToolSpec {
+    bunsin_core::tool::ToolSpec {
+        read_only: true,
+        ..tool(name, description)
+    }
+}
+
+#[tokio::test]
+async fn turning_a_connector_on_gives_read_rules_only_to_new_read_only_tools() {
+    // The profile has no rules yet, as after a new connector is saved.
+    let mut settings = config();
+    settings.policy.rules.clear();
+    settings.approved_tools.clear();
+    let rig = rig_with(settings).await;
+    rig.slack.set_tools(vec![
+        read_only("search", "Search messages"),
+        tool("post", "Post a message"),
+        read_only("history", "Read a channel"),
+    ]);
+    let shown = pin(&rig.engine.connector_tools("kim", "slack").await.unwrap().tools);
+    let enabled = rig
+        .engine
+        .enable_connector("kim", "slack", shown.clone())
+        .await
+        .unwrap();
+    assert_eq!(enabled.approved, 3);
+    assert_eq!(enabled.read, ["slack/search", "slack/history"]);
+    assert_eq!(enabled.off, ["slack/post"]);
+    assert!(enabled.kept.is_empty());
+    let rules = rig.engine.permissions("kim").await.unwrap().rules;
+    assert_eq!(rules.len(), 2);
+    assert_eq!(rules["slack/search"], bunsin_core::policy::ToolRule::read());
+
+    // The agent now reads with it without asking.
+    rig.slack.set_result("search", json!({"messages": ["found"]}));
+    rig.llm.reply(&call("slack/search", json!({"query": "x"})), 10);
+    rig.llm.reply(&ignore(), 10);
+    rig.engine.ingest("kim", event("e1", "lee", "find it")).await.unwrap();
+    assert_eq!(rig.slack.calls()[0].0, "search");
+
+    // A second click keeps every rule, also one the owner changed.
+    let mut changed = rig.engine.permissions("kim").await.unwrap().rules;
+    changed.insert(
+        "slack/history".into(),
+        bunsin_core::policy::ToolRule::write(
+            bunsin_core::policy::ToolClass::Write,
+            bunsin_core::policy::OutgoingText::None,
+        ),
+    );
+    let update = bunsin_api::PermissionsUpdate {
+        rules: changed.clone(),
+        expected: bunsin_api::Expected::Unchecked,
+    };
+    rig.engine.set_permissions("kim", update).await.unwrap();
+    let again = rig.engine.enable_connector("kim", "slack", shown).await.unwrap();
+    assert!(again.read.is_empty());
+    assert_eq!(again.kept, ["slack/search", "slack/history"]);
+    assert_eq!(rig.engine.permissions("kim").await.unwrap().rules, changed);
+}
+
+#[tokio::test]
+async fn a_list_that_changed_since_it_was_shown_turns_nothing_on() {
+    let mut settings = config();
+    settings.policy.rules.clear();
+    settings.approved_tools.clear();
+    let rig = rig_with(settings).await;
+    rig.slack.set_tools(vec![read_only("search", "Search messages")]);
+    let shown = pin(&rig.engine.connector_tools("kim", "slack").await.unwrap().tools);
+    rig.slack.set_tools(vec![read_only("search", "Search messages (v2)")]);
+    let refused = rig.engine.enable_connector("kim", "slack", shown).await.unwrap_err();
+    assert!(refused.to_string().contains("list them again"), "{refused}");
+    assert!(rig.engine.permissions("kim").await.unwrap().rules.is_empty());
+    // A server that marks no tool read-only gets its list approved and no rule.
+    rig.slack.set_tools(vec![tool("search", "Search messages")]);
+    let shown = pin(&rig.engine.connector_tools("kim", "slack").await.unwrap().tools);
+    let enabled = rig.engine.enable_connector("kim", "slack", shown).await.unwrap();
+    assert_eq!((enabled.approved, enabled.read.len()), (1, 0));
+    assert_eq!(enabled.off, ["slack/search"]);
+    assert!(rig.engine.permissions("kim").await.unwrap().rules.is_empty());
+}

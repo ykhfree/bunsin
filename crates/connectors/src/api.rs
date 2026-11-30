@@ -349,6 +349,16 @@ const fn param(name: &'static str, kind: &'static str, description: &'static str
     }
 }
 
+/// The tools of this file that only read. The code below makes them change nothing.
+const READ_ONLY_TOOLS: [&str; 6] = [
+    "search_messages",
+    "get_thread",
+    "search_issues",
+    "get_issue",
+    "search_pages",
+    "get_page",
+];
+
 fn spec(name: &str, description: &str, params: &[Param]) -> ToolSpec {
     let properties: Map<String, Value> = params
         .iter()
@@ -362,6 +372,7 @@ fn spec(name: &str, description: &str, params: &[Param]) -> ToolSpec {
         .collect();
     let required: Vec<&str> = params.iter().filter(|p| p.required).map(|p| p.name).collect();
     ToolSpec {
+        read_only: READ_ONLY_TOOLS.contains(&name),
         name: name.to_owned(),
         description: description.to_owned(),
         input_schema: json!({
@@ -580,6 +591,27 @@ fn storage_paragraphs(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_tools_that_read_are_read_only() {
+        let read_only =
+            |service| -> Vec<(String, bool)> { tools(service).into_iter().map(|t| (t.name, t.read_only)).collect() };
+        let named = |pairs: &[(&str, bool)]| -> Vec<(String, bool)> {
+            pairs.iter().map(|(name, ro)| ((*name).to_owned(), *ro)).collect()
+        };
+        assert_eq!(
+            read_only(ApiService::Slack),
+            named(&[("search_messages", true), ("get_thread", true), ("post_message", false)])
+        );
+        assert_eq!(
+            read_only(ApiService::Jira),
+            named(&[("search_issues", true), ("get_issue", true), ("add_comment", false)])
+        );
+        assert_eq!(
+            read_only(ApiService::Confluence),
+            named(&[("search_pages", true), ("get_page", true), ("create_page", false)])
+        );
+    }
 
     #[test]
     fn adf_keeps_lines_as_paragraphs_and_has_no_empty_text_node() {

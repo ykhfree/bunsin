@@ -8,6 +8,11 @@ pub struct ToolSpec {
     pub name: String,
     pub description: String,
     pub input_schema: Value,
+    /// True if the connector says that the tool changes nothing: MCP `readOnlyHint`. It is the
+    /// server's claim, used only when the owner turns a connector on with one click. The pin of the
+    /// tool does not include it, so approvals stored before it existed stay valid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
 }
 
 impl ToolSpec {
@@ -83,6 +88,7 @@ mod tests {
 
     fn spec(name: &str, description: &str) -> ToolSpec {
         ToolSpec {
+            read_only: false,
             name: name.into(),
             description: description.into(),
             input_schema: json!({"type": "object"}),

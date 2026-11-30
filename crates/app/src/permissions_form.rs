@@ -786,6 +786,7 @@ mod tests {
 
     fn tool(schema: serde_json::Value) -> ToolSpec {
         ToolSpec {
+            read_only: false,
             name: "post".into(),
             description: String::new(),
             input_schema: schema,

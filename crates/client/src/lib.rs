@@ -8,10 +8,11 @@ use bunsin_api::http::{
 };
 use bunsin_api::{
     AdoptPrinciple, ApiConnectorUpdate, ApiError, ApiResult, ArdRegistriesUpdate, Autonomy, AutonomyThresholdsUpdate,
-    CommandConnectorUpdate, Connections, ConnectorUpdate, Edit, EngineApi, EvalReport, EvalSettingsUpdate,
-    InboundStatus, InboundUpdate, LlmTest, LlmUpdate, NewCallerToken, NotesSettingsUpdate, OAuthStarted, Outcome,
-    Permissions, PermissionsUpdate, PollPreview, PollsUpdate, PreloadNotes, PrinciplesUpdate, PrivacyUpdate,
-    ProfileConfig, ProfileSnapshot, ReplayCase, ReplayResult, Resolution, ToolsReport, WebhooksUpdate, WikiPageUpdate,
+    CommandConnectorUpdate, Connections, ConnectorEnabled, ConnectorUpdate, Edit, EngineApi, EvalReport,
+    EvalSettingsUpdate, InboundStatus, InboundUpdate, LlmTest, LlmUpdate, NewCallerToken, NotesSettingsUpdate,
+    OAuthStarted, Outcome, Permissions, PermissionsUpdate, PollPreview, PollsUpdate, PreloadNotes, PrinciplesUpdate,
+    PrivacyUpdate, ProfileConfig, ProfileSnapshot, ReplayCase, ReplayResult, Resolution, ToolsReport, WebhooksUpdate,
+    WikiPageUpdate,
 };
 use bunsin_core::ard::ArdRegistry;
 use bunsin_core::autonomy::AutonomyThresholds;
@@ -255,6 +256,18 @@ impl EngineApi for RemoteEngine {
             let path = profile_path(profile, &format!("connectors/{connector}/tools/approve"));
             self.send_only(Method::POST, &path, Some(&ApproveToolsBody { shown }))
                 .await
+        })
+    }
+
+    fn enable_connector<'a>(
+        &'a self,
+        profile: &'a str,
+        connector: &'a str,
+        shown: PinSet,
+    ) -> BoxFuture<'a, ApiResult<ConnectorEnabled>> {
+        Box::pin(async move {
+            let path = profile_path(profile, &format!("connectors/{connector}/enable"));
+            self.call(Method::POST, &path, Some(&ApproveToolsBody { shown })).await
         })
     }
 

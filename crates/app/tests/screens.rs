@@ -121,6 +121,7 @@ async fn fixture() -> (common::Rig, UiState, UiState, UiState) {
     // Tools with typed arguments, and one rule of each class, for the permissions view.
     let text = json!({"type": "string"});
     let spec = |name: &str, description: &str, properties: serde_json::Value| bunsin_core::tool::ToolSpec {
+        read_only: false,
         name: name.into(),
         description: description.into(),
         input_schema: json!({"type": "object", "properties": properties}),

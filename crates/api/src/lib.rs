@@ -642,6 +642,19 @@ pub struct ToolsReport {
     pub diff: PinDiff,
 }
 
+/// What turning a connector on for the agent did. Each list holds tool IDs, `<connector>/<tool>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorEnabled {
+    /// How many tools the approved list of the connector holds now.
+    pub approved: usize,
+    /// The tools that got a read rule now, because the connector says that they change nothing.
+    pub read: Vec<String>,
+    /// The tools that had a rule already. Their rules stay as they were.
+    pub kept: Vec<String>,
+    /// The tools without a rule. The agent cannot use them until the owner gives each one a rule.
+    pub off: Vec<String>,
+}
+
 /// What a poll would hand to the agent. Nothing is stored and no event is handled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PollPreview {
@@ -730,6 +743,14 @@ pub trait EngineApi: Send + Sync {
     /// The call fails if the connector lists something else by now.
     fn approve_tools<'a>(&'a self, profile: &'a str, connector: &'a str, shown: PinSet)
     -> BoxFuture<'a, ApiResult<()>>;
+    /// Approves the tool list that was shown, like `approve_tools`, and gives a read rule to each
+    /// tool that the connector marks read-only and that has no rule yet. Other rules stay.
+    fn enable_connector<'a>(
+        &'a self,
+        profile: &'a str,
+        connector: &'a str,
+        shown: PinSet,
+    ) -> BoxFuture<'a, ApiResult<ConnectorEnabled>>;
     fn privacy<'a>(&'a self, profile: &'a str) -> BoxFuture<'a, ApiResult<PrivacyConfig>>;
     /// Replaces only the privacy part of the settings.
     fn set_privacy<'a>(&'a self, profile: &'a str, update: PrivacyUpdate) -> BoxFuture<'a, ApiResult<()>>;

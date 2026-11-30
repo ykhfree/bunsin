@@ -849,6 +849,7 @@ mod tests {
 
     fn post() -> ToolSpec {
         ToolSpec {
+            read_only: false,
             name: "post".into(),
             description: String::new(),
             input_schema: serde_json::json!({"type": "object"}),

@@ -109,6 +109,9 @@ async fn lists_every_page_with_schema_and_empty_missing_description() {
     let plain = &tools[1];
     assert_eq!(plain.description, "");
     assert_eq!(plain.input_schema, json!({"type": "object"}));
+    // Only the server's `readOnlyHint: true` makes a tool read-only; no annotations mean "may change".
+    let read_only: Vec<bool> = tools.iter().map(|t| t.read_only).collect();
+    assert_eq!(read_only, [true, false, false, false, false]);
     assert_eq!(connector.name(), "slack");
 }
 

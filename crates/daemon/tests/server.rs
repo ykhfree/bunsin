@@ -257,6 +257,11 @@ async fn a_token_reaches_only_its_own_profile() {
         refused(kim.set_kill_switch(other, true).await.map(|_| ()));
         refused(kim.connector_tools(other, "slack").await.map(|_| ()));
         refused(kim.approve_tools(other, "slack", Default::default()).await);
+        refused(
+            kim.enable_connector(other, "slack", Default::default())
+                .await
+                .map(|_| ()),
+        );
         refused(kim.privacy(other).await.map(|_| ()));
         refused(
             kim.set_privacy(
@@ -626,6 +631,26 @@ async fn privacy_settings_and_tool_approval_work_through_the_server() {
         kim.connector_tools("kim", "jira").await,
         Err(ApiError::NotFound(_))
     ));
+    // Turning the connector on over the network: a new read-only tool gets a read rule.
+    let peek = bunsin_core::tool::ToolSpec {
+        read_only: true,
+        ..tool("peek", "Read a channel")
+    };
+    rig.slack.set_tools(vec![
+        tool("post", "Post a message"),
+        tool("search", "Search messages"),
+        peek,
+    ]);
+    let report = kim.connector_tools("kim", "slack").await.unwrap();
+    let enabled = kim
+        .enable_connector("kim", "slack", bunsin_core::tool::pin(&report.tools))
+        .await
+        .unwrap();
+    assert_eq!(enabled.read, ["slack/peek"]);
+    assert_eq!(
+        kim.permissions("kim").await.unwrap().rules["slack/peek"].class,
+        bunsin_core::policy::ToolClass::Read
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

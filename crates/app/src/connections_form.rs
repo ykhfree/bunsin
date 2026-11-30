@@ -6,8 +6,8 @@ use crate::bridge::{ConnectionResult, SaveError, UiCommand, UiState};
 use crate::shell::{CONFLICT, Shell, labelled, labelled_as};
 use crate::theme::{card, field, palette, quiet};
 use bunsin_api::{
-    ApiConnectorUpdate, CommandConnectorUpdate, ConnectorConnection, ConnectorUpdate, Expected, LlmConnection,
-    LlmUpdate, OAuthState, SecretChange, TokenChange, TokenSource, ToolsReport,
+    ApiConnectorUpdate, CommandConnectorUpdate, ConnectorConnection, ConnectorEnabled, ConnectorUpdate, Expected,
+    LlmConnection, LlmUpdate, OAuthState, SecretChange, TokenChange, TokenSource, ToolsReport,
 };
 use bunsin_core::settings::{
     ANTHROPIC_BASE_URL, ANTHROPIC_DEFAULT_MODEL, ApiAuthMethod, ApiConfig, ApiService, ConnectorKind, McpConfig,
@@ -196,6 +196,44 @@ const SAVE_FIRST: &str = "Save the endpoint first. The test uses the saved setti
 const TESTING: &str = "Testing… One short request goes to the endpoint. It waits for the answer up to the timeout.";
 const TYPED_TOKEN: &str = "Empty the token field first, or save the token.";
 const APPROVE_NOTE: &str = "Approving tools does not create permission rules.";
+const ENABLE_NOTE: &str = "Approves this list and lets the agent read, without asking, with each tool that the server \
+    marks read-only and that has no rule yet. The mark is the server's own claim. Other tools stay off until you \
+    give them a rule in Permissions.";
+
+/// Which tools of a checked list the server marks read-only.
+fn read_only_text(report: &ToolsReport) -> String {
+    let names: Vec<&str> = report
+        .tools
+        .iter()
+        .filter(|t| t.read_only)
+        .map(|t| t.name.as_str())
+        .collect();
+    if names.is_empty() {
+        "The server marks no tool read-only.".to_owned()
+    } else {
+        format!("The server marks read-only: {}", names.join(", "))
+    }
+}
+
+/// What a click on the enable button did.
+fn enabled_text(enabled: &ConnectorEnabled) -> String {
+    let list = |ids: &[String]| ids.join(", ");
+    let mut text = format!("Approved {} tool(s).", enabled.approved);
+    text.push_str(&match enabled.read.as_slice() {
+        [] => " No new read rule.".to_owned(),
+        read => format!(" The agent now reads with: {}.", list(read)),
+    });
+    if !enabled.kept.is_empty() {
+        text.push_str(&format!(" Rules kept as they were: {}.", list(&enabled.kept)));
+    }
+    if !enabled.off.is_empty() {
+        text.push_str(&format!(
+            " Off until you give them a rule in Permissions: {}.",
+            list(&enabled.off)
+        ));
+    }
+    text
+}
 const SIGN_IN_WAITING: &str = "Sign in in the browser. The window waits 10 minutes for it. \
     If no browser opened, open this address:";
 const SIGNED_IN: &str = "Signed in. Check lists the tools with the new sign-in.";
@@ -1025,7 +1063,23 @@ impl Shell {
         match &self.state.connection_result {
             Some(ConnectionResult::Checked { name: checked, result }) if checked == name => match result {
                 Ok(report) => {
-                    row = row.child(labelled("tools", tools_text(report)));
+                    row = row
+                        .child(labelled("tools", tools_text(report)))
+                        .child(labelled("read-only-tools", read_only_text(report)));
+                    let enable = UiCommand::EnableConnector {
+                        profile: profile.to_owned(),
+                        name: name.to_owned(),
+                        shown: pin(&report.tools),
+                    };
+                    row = row
+                        .child(
+                            Button::new("enable-connector")
+                                .small()
+                                .outline()
+                                .label("Let the agent read with it")
+                                .on_click(send(enable)),
+                        )
+                        .child(labelled_as("enable-note", ENABLE_NOTE, quiet(ENABLE_NOTE, cx)));
                     if !report.diff.is_clean() {
                         // The fingerprints of the list on screen. The server refuses them if the list changed meanwhile.
                         let approve = UiCommand::ApproveTools {
@@ -1059,6 +1113,13 @@ impl Shell {
                     Err(error) => error.clone(),
                 };
                 row = row.child(labelled("sign-in-result", text));
+            }
+            Some(ConnectionResult::Enabled { name: enabled, result }) if enabled == name => {
+                let text = match result {
+                    Ok(enabled) => enabled_text(enabled),
+                    Err(error) => error.clone(),
+                };
+                row = row.child(labelled("enable-result", text));
             }
             Some(ConnectionResult::ToolsApproved { name: approved, result }) if approved == name => {
                 let text = match result {
@@ -1583,6 +1644,7 @@ mod tests {
         let tools = tools
             .iter()
             .map(|name| ToolSpec {
+                read_only: false,
                 name: (*name).into(),
                 description: String::new(),
                 input_schema: serde_json::json!({}),

@@ -16,6 +16,7 @@
 //! | POST | `/v1/profiles/{p}/replay` | `ReplayCase` | `ReplayResult` |
 //! | GET | `/v1/profiles/{p}/connectors/{c}/tools` | | `ToolsReport` |
 //! | POST | `/v1/profiles/{p}/connectors/{c}/tools/approve` | `ApproveToolsBody` | |
+//! | POST | `/v1/profiles/{p}/connectors/{c}/enable` | `ApproveToolsBody` | `ConnectorEnabled` |
 //! | GET | `/v1/profiles/{p}/privacy` | | `PrivacyConfig` |
 //! | PUT | `/v1/profiles/{p}/privacy` | `PrivacyUpdate` | |
 //! | GET | `/v1/profiles/{p}/permissions` | | `Permissions` |

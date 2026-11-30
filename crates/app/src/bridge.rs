@@ -5,10 +5,10 @@
 
 use bunsin_api::{
     AdoptPrinciple, ApiConnectorUpdate, ApiError, ApiResult, ArdRegistriesUpdate, Autonomy, AutonomyThresholdsUpdate,
-    CommandConnectorUpdate, Connections, ConnectorUpdate, Edit, EngineApi, EvalReport, EvalSettingsUpdate,
-    InboundStatus, InboundUpdate, LlmTest, LlmUpdate, NewCallerToken, NotesSettingsUpdate, Outcome, Permissions,
-    PermissionsUpdate, PollPreview, PollsUpdate, PreloadNotes, PrinciplesUpdate, PrivacyUpdate, ProfileSnapshot,
-    ReplayCase, Resolution, ToolsReport, WebhooksUpdate, WikiPageUpdate,
+    CommandConnectorUpdate, Connections, ConnectorEnabled, ConnectorUpdate, Edit, EngineApi, EvalReport,
+    EvalSettingsUpdate, InboundStatus, InboundUpdate, LlmTest, LlmUpdate, NewCallerToken, NotesSettingsUpdate, Outcome,
+    Permissions, PermissionsUpdate, PollPreview, PollsUpdate, PreloadNotes, PrinciplesUpdate, PrivacyUpdate,
+    ProfileSnapshot, ReplayCase, Resolution, ToolsReport, WebhooksUpdate, WikiPageUpdate,
 };
 use bunsin_core::ard::ArdRegistry;
 use bunsin_core::candidates::{PrincipleCandidate, PrincipleSource};
@@ -110,6 +110,12 @@ pub enum UiCommand {
     },
     /// Approves the tool list that was shown. `shown` holds the fingerprint of each tool.
     ApproveTools {
+        profile: String,
+        name: String,
+        shown: PinSet,
+    },
+    /// Approves the tool list that was shown and gives a read rule to each new read-only tool.
+    EnableConnector {
         profile: String,
         name: String,
         shown: PinSet,
@@ -352,6 +358,10 @@ pub enum ConnectionResult {
     ToolsApproved {
         name: String,
         result: Result<(), String>,
+    },
+    Enabled {
+        name: String,
+        result: Result<ConnectorEnabled, String>,
     },
     /// The address of the page where the owner signs in.
     SignInStarted {
@@ -599,6 +609,11 @@ pub async fn apply(api: &dyn EngineApi, state: &mut UiState, command: UiCommand)
         (UiCommand::ApproveTools { profile, name, shown }, _) => {
             let result = for_profile(selected, &profile, api.approve_tools(&profile, &name, shown)).await;
             state.connection_result = Some(ConnectionResult::ToolsApproved { name, result });
+            Ok(())
+        }
+        (UiCommand::EnableConnector { profile, name, shown }, _) => {
+            let result = for_profile(selected, &profile, api.enable_connector(&profile, &name, shown)).await;
+            state.connection_result = Some(ConnectionResult::Enabled { name, result });
             Ok(())
         }
         (

@@ -2283,3 +2283,56 @@ fn a_refused_sign_in_shows_why_and_the_connector_still_needs_one(cx: &mut TestAp
     let again = start_sign_in(cx, window, &shell, 3);
     assert_ne!(again, redirect_uri, "each sign-in listens on its own address");
 }
+
+#[gpui_kit::test]
+fn the_owner_lets_the_agent_read_with_a_connector_in_one_click(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let rig = rt.block_on(common::rig());
+    let update = connector("https://mcp.example/slack", TokenChange::Keep);
+    rt.block_on(rig.engine.set_connector("kim", "slack", update)).unwrap();
+    // The server marks `search` read-only and says nothing of `post`.
+    let search = bunsin_core::tool::ToolSpec {
+        read_only: true,
+        ..tool("search", "Search")
+    };
+    rig.slack.set_tools(vec![tool("post", "Post a message"), search]);
+    // A new connector: no rule for its tools yet.
+    let none = bunsin_api::PermissionsUpdate {
+        rules: Default::default(),
+        expected: Expected::Unchecked,
+    };
+    rt.block_on(rig.engine.set_permissions("kim", none)).unwrap();
+    let (window, shell) = open_settings(cx, &rt, &rig);
+    on_screen(cx, window, |window, cx| {
+        // The button shows only after the list is on screen.
+        assert_eq!(row(window, "slack", "enable-note"), None);
+        click_row(window, cx, "slack", "check");
+    });
+    wait_for_commands(cx, &shell, 1);
+    on_screen(cx, window, |window, cx| {
+        assert_eq!(
+            row(window, "slack", "read-only-tools").as_deref(),
+            Some("The server marks read-only: search")
+        );
+        assert!(
+            row(window, "slack", "enable-note")
+                .unwrap()
+                .contains("the server's own claim")
+        );
+        click_row(window, cx, "slack", "enable-connector");
+    });
+    wait_for_commands(cx, &shell, 2);
+    let rules = rt.block_on(rig.engine.permissions("kim")).unwrap().rules;
+    let ids: Vec<&String> = rules.keys().collect();
+    assert_eq!(ids, ["slack/search"]);
+    assert_eq!(rules["slack/search"], bunsin_core::policy::ToolRule::read());
+    on_screen(cx, window, |window, _| {
+        assert_eq!(
+            row(window, "slack", "enable-result").as_deref(),
+            Some(
+                "Approved 2 tool(s). The agent now reads with: slack/search. \
+                 Off until you give them a rule in Permissions: slack/post."
+            )
+        );
+    });
+}

@@ -19,6 +19,7 @@ const TOKEN: &str = "sk-setup-token-2b81";
 
 fn tools() -> Vec<ToolSpec> {
     let spec = |name: &str, description: &str, properties: serde_json::Value| ToolSpec {
+        read_only: false,
         name: name.into(),
         description: description.into(),
         input_schema: json!({"type": "object", "properties": properties}),
